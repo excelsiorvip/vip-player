@@ -55,70 +55,110 @@ class Store {
 
   Future<void> deletePlaylist(String id) async {
     await _savePlaylists(playlists..removeWhere((e) => e.id == id));
-    _memory.remove(id);
-    final f = _cacheFile(id);
-    if (await f.exists()) await f.delete();
+    _memory.removeWhere((k, _) => k.startsWith('$id/'));
+    for (final k in ContentKind.values) {
+      final f = _cacheFile(id, k);
+      if (await f.exists()) await f.delete();
+    }
     await _prefs.remove('fav_$id');
     await _prefs.remove('recent_$id');
   }
 
   // ----------------------------------------------------------------- channels
 
-  File _cacheFile(String id) => File('${_dir.path}/$id.json');
+  File _cacheFile(String id, ContentKind kind) => File('${_dir.path}/${id}_${kind.name}.json');
+  String _key(String id, ContentKind kind) => '$id/${kind.name}';
 
-  bool hasCache(String id) => _memory.containsKey(id) || _cacheFile(id).existsSync();
+  bool hasCache(String id, ContentKind kind) =>
+      _memory.containsKey(_key(id, kind)) || _cacheFile(id, kind).existsSync();
 
-  /// Returns channels, from memory, then disk cache, then network.
-  Future<ChannelData> load(Playlist p, {bool refresh = false}) async {
+  int? cachedCount(String id, ContentKind kind) => _memory[_key(id, kind)]?.channels.length;
+
+  /// Returns one section's items, from memory, then disk cache, then network.
+  Future<ChannelData> load(Playlist p, ContentKind kind, {bool refresh = false}) async {
+    final key = _key(p.id, kind);
     if (!refresh) {
-      final m = _memory[p.id];
+      final m = _memory[key];
       if (m != null) return m;
-      final f = _cacheFile(p.id);
+      final f = _cacheFile(p.id, kind);
       if (await f.exists()) {
         final path = f.path;
         final data = await Isolate.run(() {
           final rows = jsonDecode(File(path).readAsStringSync()) as List;
           return ChannelData.build([for (final r in rows) Channel.fromRow(r as List)]);
         });
-        return _memory[p.id] = data;
+        return _memory[key] = data;
       }
     }
-    final data = await _download(p);
-    _memory[p.id] = data;
-    p.updatedAt = DateTime.now().millisecondsSinceEpoch;
-    p.channelCount = data.channels.length;
-    await upsertPlaylist(p);
+    final data = await _download(p, kind);
+    _memory[key] = data;
+    if (kind == ContentKind.live) {
+      p.updatedAt = DateTime.now().millisecondsSinceEpoch;
+      p.channelCount = data.channels.length;
+      await upsertPlaylist(p);
+    }
     return data;
   }
 
-  Future<ChannelData> _download(Playlist p) async {
-    final cachePath = _cacheFile(p.id).path;
+  Future<ChannelData> _download(Playlist p, ContentKind kind) async {
     switch (p.type) {
       case PlaylistType.m3u:
         final res = await http
             .get(Uri.parse(p.url.trim()), headers: {'User-Agent': 'VIPPlayer/1.0'})
-            .timeout(const Duration(seconds: 60));
+            .timeout(const Duration(seconds: 90));
         if (res.statusCode != 200) {
           throw Exception('Download failed (HTTP ${res.statusCode})');
         }
         final bytes = res.bodyBytes;
-        return Isolate.run(() {
+        final paths = {for (final k in ContentKind.values) k: _cacheFile(p.id, k).path};
+        // One download fills all three sections.
+        final all = await Isolate.run(() {
           final channels = parseM3u(utf8.decode(bytes, allowMalformed: true));
           if (channels.isEmpty) throw Exception('No channels found in this playlist');
-          File(cachePath).writeAsStringSync(jsonEncode([for (final c in channels) c.toRow()]));
-          return ChannelData.build(channels);
+          final split = {for (final k in ContentKind.values) k: <Channel>[]};
+          for (final c in channels) {
+            final u = c.url;
+            final k = u.contains('/movie/')
+                ? ContentKind.movies
+                : u.contains('/series/')
+                ? ContentKind.series
+                : ContentKind.live;
+            split[k]!.add(c);
+          }
+          return {
+            for (final e in split.entries)
+              e.key: () {
+                File(paths[e.key]!).writeAsStringSync(jsonEncode([for (final c in e.value) c.toRow()]));
+                return ChannelData.build(e.value);
+              }(),
+          };
         });
+        for (final e in all.entries) {
+          _memory[_key(p.id, e.key)] = e.value;
+        }
+        return all[kind]!;
       case PlaylistType.xtream:
         final client = XtreamClient(p.server, p.username, p.password);
-        final (cats, streams) = await client.fetchLiveRaw();
+        final (cats, items) = await client.fetchRaw(kind);
         final server = client.server, user = p.username, pass = p.password;
+        final cachePath = _cacheFile(p.id, kind).path;
         return Isolate.run(() {
-          final channels = decodeXtreamLive(cats, streams, server, user, pass);
-          if (channels.isEmpty) throw Exception('No live channels on this account');
+          final channels = decodeXtream(kind, cats, items, server, user, pass);
           File(cachePath).writeAsStringSync(jsonEncode([for (final c in channels) c.toRow()]));
           return ChannelData.build(channels);
         });
     }
+  }
+
+  final Map<String, List<Season>> _seasons = {};
+
+  Future<List<Season>> seasons(Playlist p, String seriesRef) async {
+    final key = '${p.id}/$seriesRef';
+    final cached = _seasons[key];
+    if (cached != null) return cached;
+    final id = seriesRef.substring('series:'.length);
+    final s = await XtreamClient(p.server, p.username, p.password).seriesInfo(id);
+    return _seasons[key] = s;
   }
 
   // --------------------------------------------------- favourites and history

@@ -3,7 +3,10 @@
 A fast IPTV player for Android phones, tablets and Android TV boxes, written in Flutter.
 (Working name: change `appName` in `lib/main.dart` and `android:label` in the manifest.)
 
-## Features (v0.1)
+## Features (v0.2)
+- Playlist home with **Live TV, Movies and Series** sections.
+- Movies and Series as poster grids; series open to seasons and episodes; movies/episodes can seek
+  (Left/Right = 10 s, OK = pause).
 - Add a playlist with an **M3U link** or an **Xtream Codes login** (server, username, password).
 - **Fast lists**: the playlist is downloaded and parsed once in a background isolate, saved as a compact
   cache, and opened from the cache afterwards. Lists use fixed-height lazy builders, so 50,000+ channels

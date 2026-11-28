@@ -15,11 +15,20 @@ import 'theme.dart';
 /// Remote: Up/Down or Channel +/- = zap, OK = show info, Left/Right = show
 /// info, Menu = audio/subtitle tracks, Back = return to the list.
 class PlayerScreen extends StatefulWidget {
-  const PlayerScreen({super.key, required this.playlistId, required this.channels, required this.index});
+  const PlayerScreen({
+    super.key,
+    required this.playlistId,
+    required this.channels,
+    required this.index,
+    this.live = true,
+  });
 
   final String playlistId;
   final List<Channel> channels;
   final int index;
+
+  /// Live channels reconnect when they end; movies and episodes can seek.
+  final bool live;
 
   @override
   State<PlayerScreen> createState() => _PlayerScreenState();
@@ -42,6 +51,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Timer? _retryTimer;
   Timer? _stallTimer;
   BoxFit _fit = BoxFit.contain;
+  Duration? _resumeAt;
 
   Channel get _channel => widget.channels[_index];
 
@@ -74,7 +84,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
       // A live stream should never "complete": if it does, the connection dropped.
       ..add(
         _player.stream.completed.listen((done) {
-          if (done) _reconnect('Connection lost');
+          if (!done) return;
+          if (widget.live) {
+            _reconnect('Connection lost');
+          } else if (mounted) {
+            setState(() => _status = 'Finished');
+            _showOverlay();
+          }
         }),
       );
     _open();
@@ -99,7 +115,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _stallTimer?.cancel();
     setState(() => _buffering = true);
     _showOverlay();
+    final resume = _resumeAt;
+    _resumeAt = null;
     await _player.open(Media(_channel.url));
+    if (resume != null && resume > Duration.zero) {
+      await _player.stream.duration
+          .firstWhere((d) => d > Duration.zero)
+          .timeout(const Duration(seconds: 20), onTimeout: () => Duration.zero);
+      await _player.seek(resume);
+    }
     Store.instance.addRecent(widget.playlistId, _channel.url);
   }
 
@@ -110,6 +134,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       setState(() => _status = '$why. The channel may be offline.');
       return;
     }
+    if (!widget.live) _resumeAt = _player.state.position;
     final delay = Duration(seconds: _retries < 3 ? 1 : 3);
     setState(() => _status = '$why, reconnecting ($_retries)…');
     _retryTimer = Timer(delay, () {
@@ -120,6 +145,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void _zap(int delta) {
     final n = widget.channels.length;
     _index = (_index + delta + n) % n;
+    _resumeAt = null;
     _retries = 0;
     _status = null;
     _open();
@@ -221,6 +247,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _tracks();
     } else if (k == LogicalKeyboardKey.keyF || k == LogicalKeyboardKey.info) {
       _cycleFit();
+    } else if (!widget.live && (k == LogicalKeyboardKey.arrowLeft || k == LogicalKeyboardKey.mediaRewind)) {
+      _seekBy(-10);
+    } else if (!widget.live &&
+        (k == LogicalKeyboardKey.arrowRight || k == LogicalKeyboardKey.mediaFastForward)) {
+      _seekBy(10);
+    } else if (!widget.live && (k == LogicalKeyboardKey.select || k == LogicalKeyboardKey.enter)) {
+      _player.playOrPause();
+      _showOverlay();
     } else if (k == LogicalKeyboardKey.select ||
         k == LogicalKeyboardKey.enter ||
         k == LogicalKeyboardKey.arrowLeft ||
@@ -293,6 +327,52 @@ class _PlayerScreenState extends State<PlayerScreen> {
     );
   }
 
+  void _seekBy(int seconds) {
+    final st = _player.state;
+    var t = st.position + Duration(seconds: seconds);
+    if (t < Duration.zero) t = Duration.zero;
+    if (st.duration > Duration.zero && t > st.duration) t = st.duration;
+    _player.seek(t);
+    _showOverlay();
+  }
+
+  static String _fmt(Duration d) {
+    final h = d.inHours, m = d.inMinutes % 60, s = d.inSeconds % 60;
+    String two(int v) => v.toString().padLeft(2, '0');
+    return h > 0 ? '$h:${two(m)}:${two(s)}' : '${two(m)}:${two(s)}';
+  }
+
+  Widget _progress() => StreamBuilder<Duration>(
+    stream: _player.stream.position,
+    builder: (_, snap) {
+      final pos = snap.data ?? _player.state.position;
+      final dur = _player.state.duration;
+      final v = dur.inMilliseconds > 0 ? (pos.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0) : 0.0;
+      return Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Row(
+          children: [
+            Text(_fmt(pos), style: const TextStyle(color: Colors.white70, fontSize: 12)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(3),
+                child: LinearProgressIndicator(
+                  value: v,
+                  minHeight: 5,
+                  color: AppColors.accent,
+                  backgroundColor: Colors.white24,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(_fmt(dur), style: const TextStyle(color: Colors.white70, fontSize: 12)),
+          ],
+        ),
+      );
+    },
+  );
+
   Widget _infoBar() {
     return Align(
       alignment: Alignment.bottomCenter,
@@ -322,11 +402,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   ),
                   const SizedBox(height: 4),
                   Text(_channel.group, style: const TextStyle(color: Colors.white60)),
+                  if (!widget.live) _progress(),
                 ],
               ),
             ),
             _btn(Icons.keyboard_arrow_up, 'Previous', () => _zap(-1)),
             _btn(Icons.keyboard_arrow_down, 'Next', () => _zap(1)),
+            if (!widget.live) ...[
+              _btn(Icons.replay_10, 'Back 10 s', () => _seekBy(-10)),
+              _btn(Icons.forward_10, 'Forward 10 s', () => _seekBy(10)),
+            ],
             _btn(Icons.aspect_ratio, 'Picture size', _cycleFit),
             _btn(Icons.subtitles_outlined, 'Audio and subtitles', _tracks),
           ],

@@ -61,19 +61,69 @@ class XtreamClient {
     }
   }
 
-  /// Downloads live categories + streams. The raw bytes are returned so that
-  /// decoding happens in a background isolate.
-  Future<(List<int>, List<int>)> fetchLiveRaw() async {
+  /// Downloads categories + items for one section. The raw bytes are
+  /// returned so that decoding happens in a background isolate.
+  Future<(List<int>, List<int>)> fetchRaw(ContentKind kind) async {
+    final (cat, list) = switch (kind) {
+      ContentKind.live => ('get_live_categories', 'get_live_streams'),
+      ContentKind.movies => ('get_vod_categories', 'get_vod_streams'),
+      ContentKind.series => ('get_series_categories', 'get_series'),
+    };
     final results = await Future.wait([
-      _get(const {'action': 'get_live_categories'}),
-      _get(const {'action': 'get_live_streams'}),
+      _get({'action': cat}),
+      _get({'action': list}),
     ]);
     return (results[0] as List<int>, results[1] as List<int>);
+  }
+
+  /// Seasons and episodes of one series.
+  Future<List<Season>> seriesInfo(String seriesId) async {
+    final bytes = await _get({'action': 'get_series_info', 'series_id': seriesId});
+    final j = jsonDecode(utf8.decode(bytes, allowMalformed: true));
+    final eps = j is Map ? j['episodes'] : null;
+    final u = Uri.encodeComponent(username);
+    final p = Uri.encodeComponent(password);
+    final cover = j is Map && j['info'] is Map ? '${j['info']['cover'] ?? ''}' : '';
+    final seasons = <Season>[];
+    void addSeason(String key, dynamic list) {
+      if (list is! List) return;
+      final episodes = <Channel>[];
+      for (final e in list) {
+        if (e is! Map || e['id'] == null) continue;
+        final ext = '${e['container_extension'] ?? 'mp4'}';
+        final num = e['episode_num'];
+        final title = '${e['title'] ?? ''}'.trim();
+        final img = e['info'] is Map ? '${e['info']['movie_image'] ?? ''}' : '';
+        episodes.add(
+          Channel(
+            num != null ? 'E$num · $title' : title,
+            '$server/series/$u/$p/${e['id']}.$ext',
+            img.isEmpty ? cover : img,
+            'Season $key',
+          ),
+        );
+      }
+      if (episodes.isNotEmpty) seasons.add(Season('Season $key', episodes));
+    }
+
+    if (eps is Map) {
+      final keys = eps.keys.map((k) => '$k').toList()
+        ..sort((a, b) => (int.tryParse(a) ?? 0).compareTo(int.tryParse(b) ?? 0));
+      for (final k in keys) {
+        addSeason(k, eps[k]);
+      }
+    } else if (eps is List) {
+      for (var i = 0; i < eps.length; i++) {
+        addSeason('${i + 1}', eps[i]);
+      }
+    }
+    return seasons;
   }
 }
 
 /// Runs in a background isolate.
-List<Channel> decodeXtreamLive(
+List<Channel> decodeXtream(
+  ContentKind kind,
   List<int> categoriesBytes,
   List<int> streamsBytes,
   String server,
@@ -101,19 +151,21 @@ List<Channel> decodeXtreamLive(
     for (var i = 0; i < streams.length; i++) {
       final s = streams[i];
       if (s is! Map) continue;
-      final id = s['stream_id'];
+      final id = kind == ContentKind.series ? s['series_id'] : s['stream_id'];
       if (id == null) continue;
+      final ext = '${s['container_extension'] ?? 'mp4'}';
+      final url = switch (kind) {
+        ContentKind.live => '$server/live/$u/$p/$id.ts',
+        ContentKind.movies => '$server/movie/$u/$p/$id.$ext',
+        ContentKind.series => 'series:$id',
+      };
+      final logo = '${s['stream_icon'] ?? s['cover'] ?? ''}';
       final catId = '${s['category_id']}';
       final group = cats[catId] ?? 'Uncategorized';
       list.add((
         order[catId] ?? 1 << 30,
         i,
-        Channel(
-          '${s['name'] ?? 'Channel $id'}'.trim(),
-          '$server/live/$u/$p/$id.ts',
-          '${s['stream_icon'] ?? ''}',
-          group,
-        ),
+        Channel('${s['name'] ?? 'Channel $id'}'.trim(), url, logo, group),
       ));
     }
   }

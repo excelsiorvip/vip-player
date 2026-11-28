@@ -3,7 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import '../data/store.dart';
 import '../models.dart';
 import 'focus_tile.dart';
+import 'poster_grid.dart';
 import 'player_screen.dart';
+import 'series_screen.dart';
 import 'theme.dart';
 
 const _all = '\u0000all';
@@ -11,9 +13,10 @@ const _fav = '\u0000fav';
 const _recent = '\u0000recent';
 
 class ChannelsScreen extends StatefulWidget {
-  const ChannelsScreen({super.key, required this.playlist});
+  const ChannelsScreen({super.key, required this.playlist, required this.kind});
 
   final Playlist playlist;
+  final ContentKind kind;
 
   @override
   State<ChannelsScreen> createState() => _ChannelsScreenState();
@@ -42,7 +45,7 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
   Future<void> _load({bool refresh = false}) async {
     setState(() => _error = null);
     try {
-      final d = await Store.instance.load(widget.playlist, refresh: refresh);
+      final d = await Store.instance.load(widget.playlist, widget.kind, refresh: refresh);
       if (mounted) setState(() => _data = d);
     } catch (e) {
       if (mounted) setState(() => _error = e);
@@ -50,7 +53,7 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
   }
 
   String _label(String c) => switch (c) {
-    _all => 'All channels',
+    _all => widget.kind == ContentKind.live ? 'All channels' : 'All ${widget.kind.label.toLowerCase()}',
     _fav => 'Favorites',
     _recent => 'Recently watched',
     _ => c,
@@ -95,9 +98,17 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
   }
 
   Future<void> _play(List<Channel> list, int index) async {
+    final ch = list[index];
     await Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => PlayerScreen(playlistId: widget.playlist.id, channels: list, index: index),
+        builder: (_) => isSeriesRef(ch.url)
+            ? SeriesScreen(playlist: widget.playlist, series: ch)
+            : PlayerScreen(
+                playlistId: widget.playlist.id,
+                channels: list,
+                index: index,
+                live: widget.kind == ContentKind.live,
+              ),
       ),
     );
     if (mounted) setState(() => _favs = Store.instance.favorites(widget.playlist.id));
@@ -172,7 +183,7 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
       },
       child: Scaffold(
         appBar: AppBar(
-          title: Text(!wide && _category != null ? _label(_category!) : widget.playlist.name),
+          title: Text(!wide && _category != null ? _label(_category!) : widget.kind.label),
           actions: [
             IconButton(
               tooltip: 'Update playlist',
@@ -241,6 +252,14 @@ class _ChannelsScreenState extends State<ChannelsScreen> {
           child: list.isEmpty
               ? const Center(
                   child: Text('Nothing here', style: TextStyle(color: AppColors.textDim)),
+                )
+              : widget.kind != ContentKind.live
+              ? PosterGrid(
+                  key: PageStorageKey('grid-$cat'),
+                  items: list,
+                  favorites: _favs,
+                  onTap: (i) => _play(list, i),
+                  onLongPress: (i) => _toggleFav(list[i]),
                 )
               : ListView.builder(
                   key: PageStorageKey('list-$cat'),

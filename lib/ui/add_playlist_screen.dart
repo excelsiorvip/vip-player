@@ -58,7 +58,13 @@ class _AddPlaylistScreenState extends State<AddPlaylistScreen> {
         ..username = _user.text.trim()
         ..password = _pass.text.trim();
       // Download + parse + cache right away so the first open is instant.
-      await Store.instance.load(p, refresh: true);
+      await Store.instance.load(p, ContentKind.live, refresh: true);
+      // Warm the Movies and Series caches in the background.
+      if (isX) {
+        for (final k in [ContentKind.movies, ContentKind.series]) {
+          Store.instance.load(p, k, refresh: true).ignore();
+        }
+      }
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
       setState(() => _error = e.toString().replaceFirst('Exception: ', ''));

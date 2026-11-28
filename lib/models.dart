@@ -94,3 +94,23 @@ class ChannelData {
     return ChannelData(channels, groups, byGroup);
   }
 }
+
+enum ContentKind { live, movies, series }
+
+extension ContentKindLabel on ContentKind {
+  String get label => switch (this) {
+    ContentKind.live => 'Live TV',
+    ContentKind.movies => 'Movies',
+    ContentKind.series => 'Series',
+  };
+}
+
+/// Series rows store `series:<id>` as their URL; selecting one opens its
+/// seasons instead of playing.
+bool isSeriesRef(String url) => url.startsWith('series:');
+
+class Season {
+  Season(this.name, this.episodes);
+  final String name;
+  final List<Channel> episodes;
+}

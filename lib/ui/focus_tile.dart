@@ -13,6 +13,7 @@ class FocusTile extends StatefulWidget {
     required this.onTap,
     this.onLongPress,
     this.onFocus,
+    this.onFocusChange,
     this.selected = false,
     this.autofocus = false,
     this.focusNode,
@@ -24,6 +25,7 @@ class FocusTile extends StatefulWidget {
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
   final VoidCallback? onFocus;
+  final ValueChanged<bool>? onFocusChange;
   final bool selected;
   final bool autofocus;
   final FocusNode? focusNode;
@@ -68,6 +70,7 @@ class _FocusTileState extends State<FocusTile> {
       onFocusChange: (f) {
         setState(() => _focused = f);
         if (f) widget.onFocus?.call();
+        widget.onFocusChange?.call(f);
       },
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,

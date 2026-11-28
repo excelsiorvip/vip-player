@@ -4,7 +4,7 @@ import '../data/store.dart';
 import '../main.dart';
 import '../models.dart';
 import 'add_playlist_screen.dart';
-import 'channels_screen.dart';
+import 'dashboard_screen.dart';
 import 'focus_tile.dart';
 import 'theme.dart';
 
@@ -28,7 +28,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _open(Playlist p) {
     Navigator.of(context)
-        .push(MaterialPageRoute(builder: (_) => ChannelsScreen(playlist: p)))
+        .push(MaterialPageRoute(builder: (_) => DashboardScreen(playlist: p)))
         .then((_) => _reload());
   }
 
@@ -65,7 +65,7 @@ class _HomeScreenState extends State<HomeScreen> {
         final messenger = ScaffoldMessenger.of(context);
         messenger.showSnackBar(const SnackBar(content: Text('Updating…')));
         try {
-          final d = await Store.instance.load(p, refresh: true);
+          final d = await Store.instance.load(p, ContentKind.live, refresh: true);
           messenger.showSnackBar(SnackBar(content: Text('Updated: ${d.channels.length} channels')));
         } catch (e) {
           messenger.showSnackBar(SnackBar(content: Text('Update failed: $e')));
