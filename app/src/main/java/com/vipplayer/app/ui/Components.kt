@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -262,4 +264,28 @@ val TvScrollSpec = object : BringIntoViewSpec {
 @Composable
 fun TvScrolling(content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalBringIntoViewSpec provides TvScrollSpec, content = content)
+}
+
+
+/** Thin progress bar for a started movie/episode, or a check mark once watched. */
+@Composable
+fun ProgressMark(progress: com.vipplayer.app.data.Progress?, modifier: Modifier = Modifier) {
+    if (progress == null) return
+    if (progress.watched) {
+        Box(modifier.fillMaxWidth().padding(4.dp), contentAlignment = Alignment.BottomEnd) {
+            androidx.compose.material3.Icon(
+                androidx.compose.material.icons.Icons.Filled.CheckCircle,
+                "Watched",
+                tint = VipColors.Accent,
+                modifier = Modifier.size(20.dp).background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(10.dp)),
+            )
+        }
+    } else if (progress.position > 0) {
+        androidx.compose.material3.LinearProgressIndicator(
+            progress = { progress.fraction },
+            color = VipColors.Accent,
+            trackColor = Color.Black.copy(alpha = 0.5f),
+            modifier = modifier.fillMaxWidth().height(4.dp),
+        )
+    }
 }

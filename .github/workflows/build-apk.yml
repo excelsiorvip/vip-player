@@ -33,7 +33,7 @@ jobs:
       - name: Build APK
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon assembleRelease
+          ./gradlew --no-daemon testReleaseUnitTest assembleRelease
           mkdir -p out
           cp app/build/outputs/apk/release/app-release.apk out/VIP-Player.apk
           CODE=$((100 + GITHUB_RUN_NUMBER))

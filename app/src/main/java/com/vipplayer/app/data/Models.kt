@@ -94,3 +94,43 @@ class ChannelData(val channels: List<Channel>) {
 }
 
 data class Season(val name: String, val episodes: List<Channel>)
+
+/** Saved playback position of a movie or episode. */
+data class Progress(val position: Long, val duration: Long, val updatedAt: Long) {
+    val fraction: Float get() = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+
+    /** Counted as watched once 92% has been played (end credits). */
+    val watched: Boolean get() = duration > 0 && fraction >= 0.92f
+
+    /** Worth resuming: more than 30 seconds in and not finished. */
+    val inProgress: Boolean get() = !watched && position > 30_000
+}
+
+/** One programme from the provider's EPG. Times are epoch milliseconds. */
+data class EpgEntry(val title: String, val start: Long, val end: Long, val description: String)
+
+/** Picks the programme on now and the next one from a list. */
+fun nowAndNext(list: List<EpgEntry>, now: Long): Pair<EpgEntry?, EpgEntry?> {
+    val sorted = list.sortedBy { it.start }
+    val i = sorted.indexOfFirst { now >= it.start && now < it.end }
+    if (i >= 0) return sorted[i] to sorted.getOrNull(i + 1)
+    return null to sorted.firstOrNull { it.start > now }
+}
+
+/** Details for a movie or a series, when the provider has them. */
+data class MediaInfo(
+    val plot: String = "",
+    val rating: String = "",
+    val year: String = "",
+    val genre: String = "",
+    val duration: String = "",
+    val cast: String = "",
+    val director: String = "",
+    val poster: String = "",
+    val backdrop: String = "",
+)
+
+data class SeriesDetails(val info: MediaInfo, val seasons: List<Season>)
+
+/** The numeric id at the end of an Xtream stream URL (".../123.ts" -> "123"). */
+fun streamIdOf(url: String): String = url.substringAfterLast('/').substringBefore('.')

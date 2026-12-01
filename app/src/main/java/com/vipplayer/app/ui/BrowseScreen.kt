@@ -69,6 +69,7 @@ import com.vipplayer.app.Route
 import com.vipplayer.app.data.Channel
 import com.vipplayer.app.data.ChannelData
 import com.vipplayer.app.data.Playlist
+import com.vipplayer.app.data.PlaylistType
 import com.vipplayer.app.data.Section
 import com.vipplayer.app.data.Store
 import kotlinx.coroutines.CancellationException
@@ -120,7 +121,7 @@ fun BrowseScreen(playlist: Playlist, section: Section, nav: Nav) {
     fun label(c: String) = when (c) {
         ALL -> if (section == Section.LIVE) "All channels" else "All ${section.label.lowercase()}"
         FAV -> "Favorites"
-        RECENT -> "Recently watched"
+        RECENT -> if (section == Section.LIVE) "Recently watched" else "Continue watching"
         else -> c
     }
 
@@ -128,6 +129,8 @@ fun BrowseScreen(playlist: Playlist, section: Section, nav: Nav) {
         val ch = list[i]
         if (ch.isSeriesRef) {
             nav.push(Route.Series(playlist, ch))
+        } else if (section == Section.MOVIES && playlist.type == PlaylistType.XTREAM) {
+            nav.push(Route.Movie(playlist, ch))
         } else {
             PlayerQueue.set(playlist.id, list, i, live = section == Section.LIVE)
             ctx.startActivity(Intent(ctx, PlayerActivity::class.java))
@@ -160,7 +163,7 @@ fun BrowseScreen(playlist: Playlist, section: Section, nav: Nav) {
                     modifier = Modifier.width(300.dp).fillMaxHeight(),
                 )
                 Box(Modifier.width(1.dp).fillMaxHeight().background(VipColors.SurfaceHigh))
-                ItemsPane(d, section, cat ?: ALL, query, { query = it }, favs, recent, ::open, ::toggleFav, Modifier.weight(1f))
+                ItemsPane(d, section, cat ?: ALL, query, { query = it }, favs, recent, ::open, ::toggleFav, Modifier.weight(1f), playlist.id)
             }
             cat == null -> CategoryPane(
                 d, null, ::label, favs.size, recent.size,
@@ -168,7 +171,7 @@ fun BrowseScreen(playlist: Playlist, section: Section, nav: Nav) {
                 onPreview = null,
                 modifier = Modifier.fillMaxSize(),
             )
-            else -> ItemsPane(d, section, cat, query, { query = it }, favs, recent, ::open, ::toggleFav, Modifier.fillMaxSize())
+            else -> ItemsPane(d, section, cat, query, { query = it }, favs, recent, ::open, ::toggleFav, Modifier.fillMaxSize(), playlist.id)
         }
     }
 }
@@ -243,6 +246,7 @@ private fun ItemsPane(
     open: (List<Channel>, Int) -> Unit,
     toggleFav: (Channel) -> Unit,
     modifier: Modifier,
+    playlistId: String,
 ) {
     // Plain categories are shown instantly (no copying). Search, Favorites and
     // Recent are computed off the screen thread; typing is debounced.
@@ -263,7 +267,13 @@ private fun ItemsPane(
                 RECENT -> {
                     val byUrl = HashMap<String, Channel>(d.channels.size * 2)
                     for (c in d.channels) byUrl.putIfAbsent(c.url, c)
-                    recent.mapNotNull { byUrl[it] }
+                    val list = recent.mapNotNull { byUrl[it] }
+                    // Continue watching for movies: hide the ones already finished.
+                    if (section == Section.MOVIES) {
+                        list.filter { Store.progress(playlistId, it.url)?.watched != true }
+                    } else {
+                        list
+                    }
                 }
                 else -> d.byGroup[cat] ?: emptyList()
             }
@@ -350,6 +360,9 @@ private fun ItemsPane(
                                             Icons.Filled.Star, null, tint = VipColors.Accent,
                                             modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(18.dp),
                                         )
+                                    }
+                                    if (!ch.isSeriesRef) {
+                                        ProgressMark(Store.progress(playlistId, ch.url), Modifier.align(Alignment.BottomCenter))
                                     }
                                 }
                                 Spacer(Modifier.height(4.dp))

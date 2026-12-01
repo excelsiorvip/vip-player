@@ -9,6 +9,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -24,7 +25,7 @@ object Store {
     private lateinit var prefs: SharedPreferences
     private lateinit var dir: File
     private val memory = ConcurrentHashMap<String, ChannelData>()
-    private val seasonCache = ConcurrentHashMap<String, List<Season>>()
+    private val seriesCache = ConcurrentHashMap<String, SeriesDetails>()
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     fun init(context: Context) {
@@ -63,7 +64,8 @@ object Store {
             memory.remove(key(id, it))
             file(id, it).delete()
         }
-        prefs.edit().remove("fav_$id").remove("recent_$id").apply()
+        posCache.remove(id)
+        prefs.edit().remove("fav_$id").remove("recent_$id").remove("pos_$id").apply()
     }
 
     // -------------------------------------------------------------------- lists
@@ -189,11 +191,66 @@ object Store {
         return out
     }
 
-    suspend fun seasons(p: Playlist, seriesRef: String): List<Season> = withContext(Dispatchers.IO) {
+    suspend fun series(p: Playlist, seriesRef: String): SeriesDetails = withContext(Dispatchers.IO) {
         val k = "${p.id}/$seriesRef"
-        seasonCache[k] ?: XtreamClient(p.server, p.username, p.password)
+        seriesCache[k] ?: XtreamClient(p.server, p.username, p.password)
             .seriesInfo(seriesRef.removePrefix("series:"))
-            .also { seasonCache[k] = it }
+            .also { seriesCache[k] = it }
+    }
+
+    private val movieCache = ConcurrentHashMap<String, MediaInfo>()
+
+    suspend fun movieInfo(p: Playlist, movie: Channel): MediaInfo = withContext(Dispatchers.IO) {
+        if (p.type != PlaylistType.XTREAM) return@withContext MediaInfo()
+        val k = "${p.id}/${movie.url}"
+        movieCache[k] ?: XtreamClient(p.server, p.username, p.password)
+            .vodInfo(streamIdOf(movie.url))
+            .also { movieCache[k] = it }
+    }
+
+    private class EpgCache(val at: Long, val list: List<EpgEntry>)
+    private val epgCache = ConcurrentHashMap<String, EpgCache>()
+
+    /** Now/next programmes for a live channel; cached for 10 minutes. Empty when unavailable. */
+    suspend fun epg(p: Playlist, channel: Channel): List<EpgEntry> = withContext(Dispatchers.IO) {
+        if (p.type != PlaylistType.XTREAM || !channel.url.contains("/live/")) return@withContext emptyList()
+        val k = "${p.id}/${channel.url}"
+        val now = System.currentTimeMillis()
+        epgCache[k]?.takeIf { now - it.at < 10 * 60_000 }?.let { return@withContext it.list }
+        val list = runCatching {
+            XtreamClient(p.server, p.username, p.password).shortEpg(streamIdOf(channel.url))
+        }.getOrDefault(emptyList())
+        epgCache[k] = EpgCache(now, list)
+        list
+    }
+
+    fun playlist(id: String): Playlist? = playlists().firstOrNull { it.id == id }
+
+    // ---------------------------------------------------- playback positions
+
+    private val posCache = ConcurrentHashMap<String, JSONObject>()
+
+    private fun positions(pid: String): JSONObject = posCache.getOrPut(pid) {
+        runCatching { JSONObject(prefs.getString("pos_$pid", null) ?: "{}") }.getOrDefault(JSONObject())
+    }
+
+    fun progress(pid: String, url: String): Progress? {
+        val a = positions(pid).optJSONArray(url) ?: return null
+        return Progress(a.optLong(0), a.optLong(1), a.optLong(2))
+    }
+
+    @Synchronized
+    fun saveProgress(pid: String, url: String, position: Long, duration: Long) {
+        if (duration <= 0 || position < 0) return
+        val o = positions(pid)
+        o.put(url, JSONArray().put(position).put(duration).put(System.currentTimeMillis()))
+        if (o.length() > 800) {
+            val oldest = o.keys().asSequence().toList()
+                .sortedBy { o.optJSONArray(it)?.optLong(2) ?: 0L }
+                .take(100)
+            oldest.forEach { o.remove(it) }
+        }
+        prefs.edit().putString("pos_$pid", o.toString()).apply()
     }
 
     // -------------------------------------------------- favorites and history

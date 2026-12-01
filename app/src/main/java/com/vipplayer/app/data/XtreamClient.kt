@@ -198,16 +198,71 @@ class XtreamClient(server: String, private val username: String, private val pas
         return rows.map { it.channel }
     }
 
-    fun seriesInfo(seriesId: String): List<Season> {
-        val req = Request.Builder()
-            .url(apiUrl(mapOf("action" to "get_series_info", "series_id" to seriesId)))
-            .header("User-Agent", USER_AGENT)
-            .build()
-        val body = Net.client.newCall(req).execute().use { res ->
+    private fun getText(params: Map<String, String>): String {
+        val req = Request.Builder().url(apiUrl(params)).header("User-Agent", USER_AGENT).build()
+        return Net.client.newCall(req).execute().use { res ->
             if (!res.isSuccessful) throw IOException(httpErrorMessage(res.code))
             res.body?.string() ?: ""
         }
-        val j = JSONTokener(body).nextValue() as? JSONObject ?: return emptyList()
+    }
+
+    private fun mediaInfo(info: JSONObject?): MediaInfo {
+        if (info == null) return MediaInfo()
+        fun str(vararg keys: String): String {
+            for (k in keys) {
+                val v = info.optString(k).trim()
+                if (v.isNotEmpty() && v != "null") return v
+            }
+            return ""
+        }
+        val backdrop = when (val b = info.opt("backdrop_path")) {
+            is JSONArray -> b.optString(0)
+            is String -> b
+            else -> ""
+        }
+        return MediaInfo(
+            plot = str("plot", "description"),
+            rating = str("rating"),
+            year = str("releasedate", "releaseDate", "release_date", "year").take(4),
+            genre = str("genre"),
+            duration = str("duration"),
+            cast = str("cast", "actors"),
+            director = str("director"),
+            poster = str("movie_image", "cover_big", "cover"),
+            backdrop = if (backdrop == "null") "" else backdrop,
+        )
+    }
+
+    fun vodInfo(vodId: String): MediaInfo {
+        val j = JSONTokener(getText(mapOf("action" to "get_vod_info", "vod_id" to vodId))).nextValue() as? JSONObject
+            ?: return MediaInfo()
+        return mediaInfo(j.optJSONObject("info"))
+    }
+
+    /** Programmes for one live channel (titles are base64 encoded by the API). */
+    fun shortEpg(streamId: String, limit: Int = 6): List<EpgEntry> {
+        val j = JSONTokener(
+            getText(mapOf("action" to "get_short_epg", "stream_id" to streamId, "limit" to "$limit")),
+        ).nextValue() as? JSONObject ?: return emptyList()
+        val arr = j.optJSONArray("epg_listings") ?: return emptyList()
+        val out = ArrayList<EpgEntry>()
+        for (i in 0 until arr.length()) {
+            val e = arr.optJSONObject(i) ?: continue
+            val start = e.optString("start_timestamp").toLongOrNull() ?: continue
+            val end = e.optString("stop_timestamp").toLongOrNull() ?: continue
+            out.add(EpgEntry(b64(e.optString("title")), start * 1000, end * 1000, b64(e.optString("description"))))
+        }
+        return out
+    }
+
+    private fun b64(s: String): String =
+        runCatching { String(android.util.Base64.decode(s, android.util.Base64.DEFAULT), Charsets.UTF_8) }
+            .getOrDefault(s).trim()
+
+    fun seriesInfo(seriesId: String): SeriesDetails {
+        val body = getText(mapOf("action" to "get_series_info", "series_id" to seriesId))
+        val j = JSONTokener(body).nextValue() as? JSONObject ?: return SeriesDetails(MediaInfo(), emptyList())
+        val details = mediaInfo(j.optJSONObject("info"))
         val cover = j.optJSONObject("info")?.optString("cover").orEmpty()
         val seasons = ArrayList<Season>()
 
@@ -240,6 +295,6 @@ class XtreamClient(server: String, private val username: String, private val pas
                 .forEach { addSeason(it, eps.optJSONArray(it)) }
             is JSONArray -> for (i in 0 until eps.length()) addSeason("${i + 1}", eps.optJSONArray(i))
         }
-        return seasons
+        return SeriesDetails(details, seasons)
     }
 }

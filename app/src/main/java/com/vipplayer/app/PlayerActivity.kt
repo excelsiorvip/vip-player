@@ -78,7 +78,11 @@ import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.TrackSelectionDialogBuilder
+import androidx.lifecycle.lifecycleScope
 import com.vipplayer.app.data.Channel
+import com.vipplayer.app.data.EpgEntry
+import com.vipplayer.app.data.nowAndNext
+import kotlinx.coroutines.launch
 import com.vipplayer.app.data.Store
 import com.vipplayer.app.data.USER_AGENT
 import com.vipplayer.app.ui.Logo
@@ -96,11 +100,26 @@ object PlayerQueue {
     var index = 0
     var live = true
 
-    fun set(playlistId: String, channels: List<Channel>, index: Int, live: Boolean) {
+    /** Play the next item when one ends (episodes). */
+    var autoNext = false
+
+    /** Ignore the saved position for the first item ("Play from start"). */
+    var fromStart = false
+
+    fun set(
+        playlistId: String,
+        channels: List<Channel>,
+        index: Int,
+        live: Boolean,
+        autoNext: Boolean = false,
+        fromStart: Boolean = false,
+    ) {
         this.playlistId = playlistId
         this.channels = channels
         this.index = index
         this.live = live
+        this.autoNext = autoNext
+        this.fromStart = fromStart
     }
 }
 
@@ -125,6 +144,8 @@ class PlayerActivity : ComponentActivity() {
     private var duration by mutableLongStateOf(0L)
     private var paused by mutableStateOf(false)
     private var clock by mutableStateOf("")
+    private var epg by mutableStateOf<List<EpgEntry>>(emptyList())
+    private var tickCount = 0
 
     private var retries = 0
     private var retryPending = false
@@ -140,6 +161,7 @@ class PlayerActivity : ComponentActivity() {
 
     private val hideOverlay = Runnable { overlay = false }
     private val stallCheck = Runnable { reconnect("Stream stalled") }
+    private val nextEpisode = Runnable { zap(1) }
     private val retry = Runnable {
         retryPending = false
         open()
@@ -149,6 +171,8 @@ class PlayerActivity : ComponentActivity() {
             position = player.currentPosition
             duration = player.duration.coerceAtLeast(0L)
             clock = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+            // Save the position of movies/episodes every 5 seconds.
+            if (++tickCount % 10 == 0 && player.isPlaying) saveProgress()
             handler.postDelayed(this, 500)
         }
     }
@@ -209,7 +233,14 @@ class PlayerActivity : ComponentActivity() {
                     Player.STATE_ENDED -> if (live) {
                         reconnect("Connection lost")
                     } else {
-                        status = "Finished"
+                        val d = player.duration
+                        if (d > 0) Store.saveProgress(PlayerQueue.playlistId, channel.url, d, d)
+                        if (PlayerQueue.autoNext && index < PlayerQueue.channels.lastIndex) {
+                            status = "Next: ${PlayerQueue.channels[index + 1].name}"
+                            handler.postDelayed(nextEpisode, 3_000)
+                        } else {
+                            status = "Finished"
+                        }
                         showOverlay()
                     }
                     else -> Unit
@@ -257,14 +288,42 @@ class PlayerActivity : ComponentActivity() {
         handler.removeCallbacks(retry)
         handler.removeCallbacks(stallCheck)
         val ch = channel
+        if (!live && resumeAt == 0L && !PlayerQueue.fromStart) {
+            val saved = Store.progress(PlayerQueue.playlistId, ch.url)
+            if (saved != null && saved.inProgress) {
+                resumeAt = saved.position
+                Toast.makeText(this, "Resuming from ${fmt(saved.position)}", Toast.LENGTH_SHORT).show()
+            }
+        }
+        PlayerQueue.fromStart = false
         val item = MediaItem.Builder().setUri(ch.url)
-        if (forceHls || ch.url.contains(".m3u8")) item.setMimeType(MimeTypes.APPLICATION_M3U8)
+        if (forceHls || ch.url.contains(".m3u8")) {
+            item.setMimeType(MimeTypes.APPLICATION_M3U8)
+        } else if (ch.url.contains(".mpd")) {
+            item.setMimeType(MimeTypes.APPLICATION_MPD)
+        }
         if (resumeAt > 0) player.setMediaItem(item.build(), resumeAt) else player.setMediaItem(item.build())
         resumeAt = 0
         player.prepare()
         player.playWhenReady = true
         showOverlay()
         Store.addRecent(PlayerQueue.playlistId, ch.url)
+        epg = emptyList()
+        if (live) {
+            val pl = Store.playlist(PlayerQueue.playlistId)
+            if (pl != null) {
+                lifecycleScope.launch {
+                    val list = Store.epg(pl, ch)
+                    if (channel.url == ch.url) epg = list
+                }
+            }
+        }
+    }
+
+    private fun saveProgress() {
+        if (live || !::player.isInitialized) return
+        val d = player.duration
+        if (d > 0) Store.saveProgress(PlayerQueue.playlistId, channel.url, player.currentPosition, d)
     }
 
     private fun reconnect(why: String) {
@@ -281,6 +340,8 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun zap(delta: Int) {
+        handler.removeCallbacks(nextEpisode)
+        saveProgress()
         val n = PlayerQueue.channels.size
         index = ((index + delta) % n + n) % n
         retries = 0
@@ -436,6 +497,7 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        saveProgress()
         if (::player.isInitialized) player.pause()
     }
 
@@ -518,6 +580,36 @@ class PlayerActivity : ComponentActivity() {
                     color = Color.White.copy(alpha = 0.6f),
                     maxLines = 1,
                 )
+                if (live && epg.isNotEmpty()) {
+                    val (now, next) = nowAndNext(epg, System.currentTimeMillis())
+                    if (now != null) {
+                        Spacer(Modifier.height(6.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("${hm(now.start)}–${hm(now.end)}", color = VipColors.Accent, fontSize = 13.sp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(now.title, color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        val total = (now.end - now.start).coerceAtLeast(1)
+                        val f = ((System.currentTimeMillis() - now.start).toFloat() / total).coerceIn(0f, 1f)
+                        Spacer(Modifier.height(4.dp))
+                        LinearProgressIndicator(
+                            progress = { f },
+                            color = VipColors.Accent,
+                            trackColor = Color.White.copy(alpha = 0.2f),
+                            modifier = Modifier.fillMaxWidth(0.6f).height(3.dp),
+                        )
+                    }
+                    if (next != null) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Next ${hm(next.start)}  ${next.title}",
+                            color = Color.White.copy(alpha = 0.6f),
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
                 if (!live) {
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -552,6 +644,8 @@ class PlayerActivity : ComponentActivity() {
             Icon(icon, label, tint = Color.White)
         }
     }
+
+    private fun hm(ms: Long): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ms))
 
     private fun fmt(ms: Long): String {
         val total = ms / 1000
