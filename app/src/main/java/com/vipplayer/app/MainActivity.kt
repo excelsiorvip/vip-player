@@ -96,7 +96,7 @@ private fun AppRoot() {
     BackHandler(enabled = stack.size > 1) { nav.pop() }
     Surface(Modifier.fillMaxSize(), color = VipColors.Bg) {
         val top = stack[stack.lastIndex]
-        val wide = LocalConfiguration.current.screenWidthDp >= 720
+        val wide = LocalConfiguration.current.screenWidthDp >= 600
         UpdateCheck()
         holder.SaveableStateProvider(stack.size) {
           key(top) {
