@@ -1,5 +1,12 @@
 package com.vipplayer.app.ui
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.filled.Backup
@@ -60,6 +67,61 @@ private val languages = listOf(
     "en" to "English", "fr" to "French", "ar" to "Arabic", "es" to "Spanish", "de" to "German",
     "it" to "Italian", "pt" to "Portuguese", "tr" to "Turkish", "nl" to "Dutch", "ru" to "Russian",
 )
+
+private class SettingGroup(val label: String, val icon: ImageVector, val titles: List<String>)
+
+/** How the settings are grouped into tiles (titles match [settingRows]). */
+private val settingGroups = listOf(
+    SettingGroup("Playlists", Icons.Filled.Autorenew, listOf("Automatic playlist update", "Update all playlists now")),
+    SettingGroup("Languages", Icons.Filled.RecordVoiceOver, listOf("Preferred audio language", "Subtitles")),
+    SettingGroup("Subtitle style", Icons.Filled.FormatSize, listOf("Subtitle size", "Subtitle colour", "Subtitle background")),
+    SettingGroup("Video player", Icons.Filled.OpenInNew, listOf("Video player")),
+    SettingGroup("Parental control", Icons.Filled.Lock, listOf("Parental PIN", "Show hidden categories")),
+    SettingGroup("Theme", Icons.Filled.ColorLens, listOf("Theme")),
+    SettingGroup("TMDB", Icons.Filled.VpnKey, listOf("TMDB key (actor photos)")),
+    SettingGroup("Backup", Icons.Filled.Backup, listOf("Back up", "Restore")),
+    SettingGroup("Start on boot", Icons.Filled.PowerSettingsNew, listOf("Open on device start")),
+    SettingGroup("Clear cache", Icons.Filled.CleaningServices, listOf("Clear cache")),
+    SettingGroup("About", Icons.Filled.Info, listOf("About")),
+)
+
+@Composable
+private fun SettingTile(
+    icon: ImageVector,
+    label: String,
+    subtitle: String,
+    focus: FocusRequester?,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    FocusBox(
+        onClick = onClick,
+        focusRequester = focus,
+        background = PanelColor,
+        shape = RoundedCornerShape(16.dp),
+        padding = PaddingValues(10.dp),
+        modifier = modifier,
+    ) { focused ->
+        Column(
+            Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Icon(icon, null, Modifier.size(34.dp), tint = if (focused) Color.White else VipColors.Accent)
+            Spacer(Modifier.height(8.dp))
+            Text(label, fontWeight = FontWeight.Bold, fontSize = 14.sp, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(2.dp))
+            Text(
+                subtitle,
+                fontSize = 11.sp,
+                color = if (focused) Color.White else VipColors.TextDim,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
 
 private val subColors = listOf("white" to "White", "yellow" to "Yellow", "cyan" to "Cyan")
 
@@ -154,14 +216,57 @@ fun SettingsScreen() {
     }
     val rows = remember(version) { settingRows(ctx, { picker = it }, { pinStep = it }, { version++ }, io, overlayCheck) }
 
+    var openGroup by remember { mutableStateOf<String?>(null) }
+    val byTitle = rows.associateBy { it.first.second }
     Column(Modifier.fillMaxSize()) {
         TopBar("Settings")
-        LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
-            itemsIndexed(rows) { i, (row, action) ->
-                val (icon, title, value) = row
-                SettingRow(icon, title, value, if (i == 0) first else null) { action(); version++ }
+        // All settings on one screen: a grid of tiles, 6 per row.
+        Column(
+            Modifier.weight(1f).fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            settingGroups.chunked(6).forEachIndexed { r, line ->
+                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    line.forEachIndexed { c, g ->
+                        val members = g.titles.mapNotNull { byTitle[it] }
+                        val single = members.singleOrNull()
+                        SettingTile(
+                            g.icon, g.label,
+                            subtitle = single?.first?.third ?: members.joinToString(" · ") { it.first.second },
+                            focus = if (r == 0 && c == 0) first else null,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                        ) {
+                            if (single != null) {
+                                single.second()
+                                version++
+                            } else {
+                                openGroup = g.label
+                            }
+                        }
+                    }
+                    repeat(6 - line.size) { Spacer(Modifier.weight(1f)) }
+                }
             }
         }
+    }
+    openGroup?.let { label ->
+        val g = settingGroups.first { it.label == label }
+        val dialogFocus = remember { FocusRequester() }
+        AutoFocus(dialogFocus)
+        AlertDialog(
+            onDismissRequest = { openGroup = null },
+            containerColor = VipColors.Surface,
+            confirmButton = {},
+            title = { Text(g.label, fontWeight = FontWeight.Bold) },
+            text = {
+                Column {
+                    g.titles.mapNotNull { byTitle[it] }.forEachIndexed { i, (row, action) ->
+                        val (icon, title, value) = row
+                        SettingRow(icon, title, value, if (i == 0) dialogFocus else null) { action(); version++ }
+                    }
+                }
+            },
+        )
     }
     SettingsDialogs(picker, pinStep, { picker = it }, { pinStep = it }, { version++ })
 }
