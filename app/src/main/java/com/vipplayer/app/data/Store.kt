@@ -79,6 +79,8 @@ object Store {
 
     fun cached(id: String, s: Section): ChannelData? = memory[key(id, s)]
 
+    fun hasCache(id: String, s: Section): Boolean = memory.containsKey(key(id, s)) || file(id, s).exists()
+
     private val locks = ConcurrentHashMap<String, Mutex>()
 
     /** Same list asked twice at once (two screens): the second waits for the first, no double download. */
