@@ -37,6 +37,7 @@ import com.vipplayer.app.data.PlaylistType
 import com.vipplayer.app.data.Section
 import com.vipplayer.app.data.Store
 import com.vipplayer.app.data.XtreamClient
+import com.vipplayer.app.data.parseXtreamLink
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -62,6 +63,16 @@ fun AddPlaylistScreen(edit: Playlist?, nav: Nav) {
             busy = true
             error = null
             try {
+                // An Xtream "get.php" M3U link is switched to the Xtream API: it is faster,
+                // adds Movies and Series, and works with panels that block M3U downloads.
+                if (type == PlaylistType.M3U) {
+                    parseXtreamLink(url)?.let { (s, u, pw) ->
+                        server = s
+                        user = u
+                        pass = pw
+                        type = PlaylistType.XTREAM
+                    }
+                }
                 val isX = type == PlaylistType.XTREAM
                 if (isX) {
                     require(server.isNotBlank() && user.isNotBlank()) { "Enter the server, username and password" }
@@ -69,7 +80,8 @@ fun AddPlaylistScreen(edit: Playlist?, nav: Nav) {
                 } else {
                     require(url.trim().startsWith("http")) { "Enter a valid http(s) playlist link" }
                 }
-                val p = edit ?: Playlist(id = System.currentTimeMillis().toString(), name = "", type = type)
+                val id = edit?.id ?: System.currentTimeMillis().toString()
+                val p = if (edit != null && edit.type == type) edit else Playlist(id = id, name = "", type = type)
                 p.name = name.trim().ifEmpty { if (isX) "My TV" else "My playlist" }
                 p.url = if (isX) "" else url.trim()
                 p.server = if (isX) XtreamClient.normalize(server) else ""

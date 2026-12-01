@@ -103,12 +103,22 @@ object Store {
 
     private fun download(p: Playlist, s: Section): ChannelData = when (p.type) {
         PlaylistType.M3U -> {
-            val req = Request.Builder().url(p.url.trim()).header("User-Agent", USER_AGENT).build()
-            val all = Net.client.newCall(req).execute().use { res ->
-                if (!res.isSuccessful) throw IOException("Download failed (HTTP ${res.code})")
-                val body = res.body ?: throw IOException("Empty playlist")
-                body.charStream().buffered(1 shl 16).use { M3uParser.parse(it) }
+            var all: List<Channel>? = null
+            var lastCode = 0
+            for (agent in FALLBACK_AGENTS) {
+                val req = Request.Builder().url(p.url.trim()).header("User-Agent", agent).build()
+                all = Net.client.newCall(req).execute().use { res ->
+                    if (!res.isSuccessful) {
+                        lastCode = res.code
+                        null
+                    } else {
+                        val body = res.body ?: throw IOException("Empty playlist")
+                        body.charStream().buffered(1 shl 16).use { M3uParser.parse(it) }
+                    }
+                }
+                if (all != null) break
             }
+            if (all == null) throw IOException(httpErrorMessage(lastCode))
             if (all.isEmpty()) throw IOException("No channels found in this playlist")
             // One download fills all three sections.
             val split = Section.entries.associateWith { ArrayList<Channel>() }

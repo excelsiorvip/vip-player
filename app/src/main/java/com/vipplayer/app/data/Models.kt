@@ -3,7 +3,38 @@ package com.vipplayer.app.data
 import org.json.JSONObject
 
 const val APP_NAME = "VIP Player"
-const val USER_AGENT = "VIPPlayer/1.0"
+/** Many IPTV panels reject unknown clients, so we identify like a common media player. */
+const val USER_AGENT = "VLC/3.0.20 LibVLC/3.0.20"
+
+/** Tried in order when a panel refuses the playlist download. */
+val FALLBACK_AGENTS = listOf(
+    USER_AGENT,
+    "Mozilla/5.0 (Linux; Android 11; TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+    "okhttp/4.12.0",
+)
+
+fun httpErrorMessage(code: Int): String = when (code) {
+    401, 403 -> "The server refused access (HTTP $code). Check the username and password, or the subscription may have expired."
+    404 -> "Playlist not found (HTTP 404). Check the link."
+    in 500..599 -> "The provider's server has a problem (HTTP $code). Try again later."
+    else -> "The provider refused the download (HTTP $code). The link may be expired, or the provider blocks playlist downloads. If it is an Xtream link, use the Xtream Codes login instead."
+}
+
+/** If [url] is an Xtream "get.php?username=..&password=.." link, returns (server, user, pass). */
+fun parseXtreamLink(url: String): Triple<String, String, String>? {
+    val uri = runCatching { java.net.URI(url.trim()) }.getOrNull() ?: return null
+    val path = uri.path ?: return null
+    if (!path.endsWith("get.php") && !path.endsWith("player_api.php")) return null
+    val q = (uri.rawQuery ?: return null).split('&').mapNotNull {
+        val i = it.indexOf('=')
+        if (i <= 0) null else it.substring(0, i) to java.net.URLDecoder.decode(it.substring(i + 1), "UTF-8")
+    }.toMap()
+    val user = q["username"] ?: return null
+    val pass = q["password"] ?: return null
+    val port = if (uri.port > 0) ":${uri.port}" else ""
+    val base = path.substringBeforeLast('/')
+    return Triple("${uri.scheme}://${uri.host}$port$base", user, pass)
+}
 
 enum class PlaylistType { M3U, XTREAM }
 

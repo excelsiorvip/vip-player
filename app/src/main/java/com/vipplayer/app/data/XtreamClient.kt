@@ -52,7 +52,7 @@ class XtreamClient(server: String, private val username: String, private val pas
     private fun <T> get(params: Map<String, String>, parse: (JsonReader) -> T): T {
         val req = Request.Builder().url(apiUrl(params)).header("User-Agent", USER_AGENT).build()
         Net.client.newCall(req).execute().use { res ->
-            if (!res.isSuccessful) throw IOException("Server answered ${res.code}")
+            if (!res.isSuccessful) throw IOException(httpErrorMessage(res.code))
             val body = res.body ?: throw IOException("Empty answer from server")
             JsonReader(InputStreamReader(body.byteStream(), Charsets.UTF_8)).use { r ->
                 r.isLenient = true
@@ -204,7 +204,7 @@ class XtreamClient(server: String, private val username: String, private val pas
             .header("User-Agent", USER_AGENT)
             .build()
         val body = Net.client.newCall(req).execute().use { res ->
-            if (!res.isSuccessful) throw IOException("Server answered ${res.code}")
+            if (!res.isSuccessful) throw IOException(httpErrorMessage(res.code))
             res.body?.string() ?: ""
         }
         val j = JSONTokener(body).nextValue() as? JSONObject ?: return emptyList()
