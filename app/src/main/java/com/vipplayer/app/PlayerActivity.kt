@@ -2,6 +2,7 @@ package com.vipplayer.app
 
 import android.app.AlertDialog
 import android.graphics.Color as AndroidColor
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -72,6 +73,7 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.TrackSelectionDialogBuilder
@@ -155,6 +157,12 @@ class PlayerActivity : ComponentActivity() {
         }
         index = PlayerQueue.index.coerceIn(0, PlayerQueue.channels.lastIndex)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // Use the whole screen, including the area beside a camera notch.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).apply {
             hide(WindowInsetsCompat.Type.systemBars())
@@ -169,7 +177,18 @@ class PlayerActivity : ComponentActivity() {
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(15_000, 50_000, 1_500, 3_000)
             .build()
+        // Always pick the best quality the stream and device support,
+        // instead of starting low and climbing.
+        val trackSelector = DefaultTrackSelector(this).apply {
+            setParameters(
+                buildUponParameters()
+                    .setForceHighestSupportedBitrate(true)
+                    .clearVideoSizeConstraints()
+                    .setExceedRendererCapabilitiesIfNecessary(true),
+            )
+        }
         player = ExoPlayer.Builder(this)
+            .setTrackSelector(trackSelector)
             .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http)))
             .setLoadControl(loadControl)
             .build()
@@ -257,6 +276,9 @@ class PlayerActivity : ComponentActivity() {
         status = null
         forceHls = false
         resumeAt = 0
+        // Every channel starts in Fit: the whole picture, as big as the screen allows.
+        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+        playerView.resizeMode = resizeMode
         open()
     }
 
