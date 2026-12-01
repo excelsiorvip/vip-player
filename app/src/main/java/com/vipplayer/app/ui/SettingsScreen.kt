@@ -197,7 +197,7 @@ private fun settingRows(
             Store.subtitleBackground = !Store.subtitleBackground
         },
         Triple(Icons.Filled.OpenInNew, "Video player", PlayerLauncher.choices.firstOrNull { it.first == Store.externalPlayer }?.second ?: "VIP Player") to { setPicker("player") },
-        Triple(Icons.Filled.VpnKey, "TMDB key (actor photos)", if (Store.tmdbKey.isNotBlank()) "Set" else "Not set. Your own free key from themoviedb.org") to { setPicker("tmdb") },
+        Triple(Icons.Filled.VpnKey, "TMDB key (actor photos)", if (Store.tmdbKey.isNotBlank()) "Your own key" else if (com.vipplayer.app.BuildConfig.TMDB_KEY.isNotEmpty()) "Built in. Optional: use your own key" else "Not set") to { setPicker("tmdb") },
         Triple(Icons.Filled.ColorLens, "Theme", Palettes.firstOrNull { it.id == Store.theme }?.label ?: "Purple night") to { setPicker("theme") },
         Triple(Icons.Filled.PowerSettingsNew, "Open on device start", if (Store.startOnBoot) "On" else "Off") to {
             Store.startOnBoot = !Store.startOnBoot

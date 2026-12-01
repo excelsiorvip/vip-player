@@ -23,6 +23,9 @@ android {
         targetSdk = 35
         versionCode = 100 + runNumber
         versionName = "0.4.$runNumber"
+        // Built-in TMDB key, from the CI secret TMDB_API_KEY (empty when not set).
+        val tmdb = (System.getenv("TMDB_API_KEY") ?: "").filter { it.isLetterOrDigit() || it in "._-" }
+        buildConfigField("String", "TMDB_KEY", "\"$tmdb\"")
     }
 
     signingConfigs {

@@ -23,15 +23,18 @@ object Tmdb {
     private val castCache = ConcurrentHashMap<String, List<CastMember>>()
     private val creditCache = ConcurrentHashMap<String, List<Credit>>()
 
-    val enabled: Boolean get() = Store.tmdbKey.isNotBlank()
+    /** The key from Settings if the person set one, otherwise the one built into the app. */
+    private val key: String get() = Store.tmdbKey.trim().ifEmpty { com.vipplayer.app.BuildConfig.TMDB_KEY }
+
+    val enabled: Boolean get() = key.isNotBlank()
 
     private fun get(path: String, params: Map<String, String> = emptyMap()): JSONObject {
-        val key = Store.tmdbKey.trim()
+        val apiKey = key
         val b = "$API$path".toHttpUrl().newBuilder()
         for ((k, v) in params) b.addQueryParameter(k, v)
         val req = Request.Builder()
         // A long token is a v4 "read access token"; a short one is a v3 key.
-        if (key.length > 40) req.header("Authorization", "Bearer $key") else b.addQueryParameter("api_key", key)
+        if (apiKey.length > 40) req.header("Authorization", "Bearer $apiKey") else b.addQueryParameter("api_key", apiKey)
         Net.client.newCall(req.url(b.build()).build()).execute().use { res ->
             if (res.code == 401) throw IOException("The TMDB key was refused. Check it in Settings.")
             if (!res.isSuccessful) throw IOException("TMDB error (HTTP ${res.code})")
