@@ -19,6 +19,8 @@ import com.vipplayer.app.ui.BrowseScreen
 import com.vipplayer.app.ui.DashboardScreen
 import com.vipplayer.app.ui.HomeScreen
 import com.vipplayer.app.ui.MovieScreen
+import com.vipplayer.app.ui.SearchScreen
+import com.vipplayer.app.ui.SettingsScreen
 import com.vipplayer.app.ui.SeriesScreen
 import com.vipplayer.app.ui.TvScrolling
 import com.vipplayer.app.ui.UpdateCheck
@@ -32,6 +34,8 @@ sealed interface Route {
     data class Browse(val playlist: Playlist, val section: Section) : Route
     data class Series(val playlist: Playlist, val series: Channel) : Route
     data class Movie(val playlist: Playlist, val movie: Channel) : Route
+    data class Search(val playlist: Playlist) : Route
+    data object Settings : Route
 }
 
 class Nav(val push: (Route) -> Unit, val pop: () -> Unit)
@@ -71,6 +75,8 @@ private fun AppRoot() {
                 is Route.Browse -> BrowseScreen(top.playlist, top.section, nav)
                 is Route.Series -> SeriesScreen(top.playlist, top.series)
                 is Route.Movie -> MovieScreen(top.playlist, top.movie)
+                is Route.Search -> SearchScreen(top.playlist, nav)
+                Route.Settings -> SettingsScreen()
             }
         }
     }

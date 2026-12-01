@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -61,13 +62,19 @@ fun HomeScreen(nav: Nav) {
     val ctx = LocalContext.current
     val first = remember { FocusRequester() }
     AutoFocus(first)
-    LaunchedEffect(Unit) { Store.warm(playlists) }
+    LaunchedEffect(Unit) {
+        Store.warm(playlists)
+        Store.autoRefresh()
+    }
 
     Column(Modifier.fillMaxSize().padding(24.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.PlayCircle, null, tint = VipColors.Accent, modifier = Modifier.size(34.dp))
             Spacer(Modifier.width(10.dp))
-            Text(APP_NAME, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+            Text(APP_NAME, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+            FocusBox(onClick = { nav.push(Route.Settings) }, padding = PaddingValues(10.dp)) {
+                Icon(Icons.Filled.Settings, "Settings")
+            }
         }
         Spacer(Modifier.height(20.dp))
         if (playlists.isEmpty()) {

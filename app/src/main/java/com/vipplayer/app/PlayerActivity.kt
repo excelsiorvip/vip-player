@@ -208,12 +208,18 @@ class PlayerActivity : ComponentActivity() {
         // Always pick the best quality the stream and device support,
         // instead of starting low and climbing.
         val trackSelector = DefaultTrackSelector(this).apply {
-            setParameters(
-                buildUponParameters()
-                    .setForceHighestSupportedBitrate(true)
-                    .clearVideoSizeConstraints()
-                    .setExceedRendererCapabilitiesIfNecessary(true),
-            )
+            val b = buildUponParameters()
+                .setForceHighestSupportedBitrate(true)
+                .clearVideoSizeConstraints()
+                .setExceedRendererCapabilitiesIfNecessary(true)
+            // Preferred languages from Settings.
+            Store.audioLanguage.takeIf { it.isNotEmpty() }?.let { b.setPreferredAudioLanguage(it) }
+            when (val sub = Store.subtitleLanguage) {
+                "" -> b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                "auto" -> b.setSelectUndeterminedTextLanguage(true)
+                else -> b.setPreferredTextLanguage(sub).setSelectUndeterminedTextLanguage(true)
+            }
+            setParameters(b)
         }
         player = ExoPlayer.Builder(this)
             .setTrackSelector(trackSelector)

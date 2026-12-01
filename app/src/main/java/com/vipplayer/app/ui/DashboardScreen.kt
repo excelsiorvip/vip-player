@@ -20,6 +20,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -82,6 +84,18 @@ fun DashboardScreen(playlist: Playlist, nav: Nav) {
                 Text(APP_NAME, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
                 Text(playlist.name, color = VipColors.TextDim)
             }
+            FocusBox(onClick = { nav.push(Route.Search(playlist)) }, padding = PaddingValues(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Search, null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Search")
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            FocusBox(onClick = { nav.push(Route.Settings) }, padding = PaddingValues(10.dp)) {
+                Icon(Icons.Filled.Settings, "Settings")
+            }
+            Spacer(Modifier.width(16.dp))
             Text(now, fontSize = 26.sp, fontWeight = FontWeight.Light)
         }
         Spacer(Modifier.height(20.dp))

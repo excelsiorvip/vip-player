@@ -6,6 +6,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import org.json.JSONArray
@@ -39,13 +41,15 @@ object Store {
         val raw = prefs.getString("playlists", null) ?: return emptyList()
         return runCatching {
             val a = JSONArray(raw)
-            (0 until a.length()).map { Playlist.fromJson(a.getJSONObject(it)) }
+            (0 until a.length()).map { i ->
+                Playlist.fromJson(a.getJSONObject(i)).also { it.password = Crypto.decrypt(it.password) }
+            }
         }.getOrDefault(emptyList())
     }
 
     private fun save(list: List<Playlist>) {
         val a = JSONArray()
-        list.forEach { a.put(it.toJson()) }
+        list.forEach { p -> a.put(p.toJson().put("password", Crypto.encrypt(p.password))) }
         prefs.edit().putString("playlists", a.toString()).apply()
     }
 
@@ -75,7 +79,13 @@ object Store {
 
     fun cached(id: String, s: Section): ChannelData? = memory[key(id, s)]
 
-    suspend fun load(p: Playlist, s: Section, refresh: Boolean = false): ChannelData = withContext(Dispatchers.IO) {
+    private val locks = ConcurrentHashMap<String, Mutex>()
+
+    /** Same list asked twice at once (two screens): the second waits for the first, no double download. */
+    suspend fun load(p: Playlist, s: Section, refresh: Boolean = false): ChannelData =
+        locks.getOrPut(key(p.id, s)) { Mutex() }.withLock { loadLocked(p, s, refresh) }
+
+    private suspend fun loadLocked(p: Playlist, s: Section, refresh: Boolean): ChannelData = withContext(Dispatchers.IO) {
         if (!refresh) {
             memory[key(p.id, s)]?.let { return@withContext it }
             val f = file(p.id, s)
@@ -284,4 +294,114 @@ object Store {
         l.take(30).forEach { a.put(it) }
         prefs.edit().putString("recent_$id", a.toString()).apply()
     }
+
+    // ------------------------------------------------------------- settings
+
+    var autoRefreshHours: Int
+        get() = prefs.getInt("auto_refresh_h", 24)
+        set(v) = prefs.edit().putInt("auto_refresh_h", v).apply()
+
+    /** ISO language code, or "" for the stream's default. */
+    var audioLanguage: String
+        get() = prefs.getString("audio_lang", "") ?: ""
+        set(v) = prefs.edit().putString("audio_lang", v).apply()
+
+    /** "" = off, "auto" = stream default, or an ISO language code. */
+    var subtitleLanguage: String
+        get() = prefs.getString("sub_lang", "") ?: ""
+        set(v) = prefs.edit().putString("sub_lang", v).apply()
+
+    /** Refreshes playlists older than the chosen interval, quietly in the background. */
+    fun autoRefresh() {
+        val hours = autoRefreshHours
+        if (hours <= 0) return
+        val now = System.currentTimeMillis()
+        for (p in playlists()) {
+            if (now - p.updatedAt < hours * 3_600_000L) continue
+            scope.launch {
+                runCatching { load(p, Section.LIVE, refresh = true) }
+                prefetch(p)
+            }
+        }
+    }
+
+    fun refreshAll() {
+        for (p in playlists()) {
+            scope.launch {
+                runCatching { load(p, Section.LIVE, refresh = true) }
+                prefetch(p)
+            }
+        }
+    }
+
+    /** Clears downloaded lists and pictures. Playlists, favorites and positions are kept. */
+    fun clearCache(context: Context) {
+        memory.clear()
+        seriesCache.clear()
+        movieCache.clear()
+        epgCache.clear()
+        dir.listFiles()?.forEach { it.delete() }
+        context.cacheDir.resolve("images").deleteRecursively()
+        context.cacheDir.resolve("updates").deleteRecursively()
+    }
+
+    // ---------------------------------------------- parental control, hiding
+
+    private fun catKey(pid: String, s: Section, group: String) = "$pid|${s.name}|$group"
+
+    fun hiddenCategories(pid: String, s: Section): Set<String> {
+        val prefix = "$pid|${s.name}|"
+        return (prefs.getStringSet("hidden_cats", emptySet()) ?: emptySet())
+            .filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }.toSet()
+    }
+
+    fun lockedCategories(pid: String, s: Section): Set<String> {
+        val prefix = "$pid|${s.name}|"
+        return (prefs.getStringSet("locked_cats", emptySet()) ?: emptySet())
+            .filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }.toSet()
+    }
+
+    private fun toggleIn(prefKey: String, value: String): Boolean {
+        val set = HashSet(prefs.getStringSet(prefKey, emptySet()) ?: emptySet())
+        val added = if (value in set) {
+            set.remove(value)
+            false
+        } else {
+            set.add(value)
+            true
+        }
+        prefs.edit().putStringSet(prefKey, set).apply()
+        return added
+    }
+
+    fun toggleHidden(pid: String, s: Section, group: String) = toggleIn("hidden_cats", catKey(pid, s, group))
+    fun toggleLocked(pid: String, s: Section, group: String) = toggleIn("locked_cats", catKey(pid, s, group))
+    fun showAllCategories() = prefs.edit().remove("hidden_cats").apply()
+    fun hiddenCount(): Int = prefs.getStringSet("hidden_cats", emptySet())?.size ?: 0
+
+    val hasPin: Boolean get() = prefs.getString("pin_hash", null) != null
+
+    fun setPin(pin: String?) {
+        if (pin.isNullOrEmpty()) {
+            prefs.edit().remove("pin_hash").remove("locked_cats").apply()
+        } else {
+            prefs.edit().putString("pin_hash", pinHash(pin)).apply()
+        }
+    }
+
+    fun checkPin(pin: String): Boolean = prefs.getString("pin_hash", null) == pinHash(pin)
+
+    private fun pinHash(pin: String): String {
+        val salt = prefs.getString("pin_salt", null) ?: java.util.UUID.randomUUID().toString().also {
+            prefs.edit().putString("pin_salt", it).apply()
+        }
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        return md.digest("$salt:$pin".toByteArray()).joinToString("") { "%02x".format(it) }
+    }
+
+    /** Locked categories opened since the app started (PIN asked once per session). */
+    val unlockedThisSession: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet())
+
+    fun lastCategory(pid: String, s: Section): String? = prefs.getString("lastcat_${pid}_${s.name}", null)
+    fun setLastCategory(pid: String, s: Section, c: String) = prefs.edit().putString("lastcat_${pid}_${s.name}", c).apply()
 }

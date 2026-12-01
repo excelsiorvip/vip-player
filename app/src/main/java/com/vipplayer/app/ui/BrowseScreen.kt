@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
@@ -96,7 +97,26 @@ fun BrowseScreen(playlist: Playlist, section: Section, nav: Nav) {
             error = e.message ?: e.toString()
         }
     }
-    var category by rememberSaveable { mutableStateOf<String?>(null) }
+    val wideAtStart = LocalConfiguration.current.screenWidthDp >= 720
+    // Wide screens reopen on the last category used.
+    var category by rememberSaveable {
+        mutableStateOf(if (wideAtStart) Store.lastCategory(playlist.id, section) else null)
+    }
+    var hidden by remember { mutableStateOf(Store.hiddenCategories(playlist.id, section)) }
+    var locked by remember { mutableStateOf(Store.lockedCategories(playlist.id, section)) }
+    var askPinFor by remember { mutableStateOf<String?>(null) }
+    var menuFor by remember { mutableStateOf<String?>(null) }
+    fun isLockedNow(c: String) = c in locked && "${playlist.id}|${section.name}|$c" !in Store.unlockedThisSession
+    fun pick(c: String) {
+        if (isLockedNow(c)) {
+            askPinFor = c
+            return
+        }
+        category = c
+        Store.setLastCategory(playlist.id, section, c)
+    }
+    // Hidden and still-locked categories are also left out of All / Favorites / Recent.
+    val excluded = remember(hidden, locked, askPinFor) { hidden + locked.filter { isLockedNow(it) } }
     var query by rememberSaveable { mutableStateOf("") }
     var favs by remember { mutableStateOf(Store.favorites(playlist.id)) }
     var recent by remember { mutableStateOf(Store.recent(playlist.id)) }
@@ -111,7 +131,7 @@ fun BrowseScreen(playlist: Playlist, section: Section, nav: Nav) {
     LaunchedEffect(previewCat) {
         val c = previewCat ?: return@LaunchedEffect
         delay(180)
-        category = c
+        if (!isLockedNow(c)) category = c
     }
     BackHandler(enabled = !wide && category != null) {
         category = null
@@ -158,21 +178,107 @@ fun BrowseScreen(playlist: Playlist, section: Section, nav: Nav) {
             wide -> Row(Modifier.fillMaxSize()) {
                 CategoryPane(
                     d, cat ?: ALL, ::label, favs.size, recent.size,
-                    onPick = { category = it },
+                    hidden = hidden,
+                    locked = locked,
+                    onPick = { pick(it) },
+                    onLongPick = { menuFor = it },
                     onPreview = { previewCat = it },
                     modifier = Modifier.width(300.dp).fillMaxHeight(),
                 )
                 Box(Modifier.width(1.dp).fillMaxHeight().background(VipColors.SurfaceHigh))
-                ItemsPane(d, section, cat ?: ALL, query, { query = it }, favs, recent, ::open, ::toggleFav, Modifier.weight(1f), playlist.id)
+                ItemsPane(d, section, cat ?: ALL, query, { query = it }, favs, recent, ::open, ::toggleFav, Modifier.weight(1f), playlist.id, excluded)
             }
             cat == null -> CategoryPane(
                 d, null, ::label, favs.size, recent.size,
-                onPick = { category = it },
+                hidden = hidden,
+                locked = locked,
+                onPick = { pick(it) },
+                onLongPick = { menuFor = it },
                 onPreview = null,
                 modifier = Modifier.fillMaxSize(),
             )
-            else -> ItemsPane(d, section, cat, query, { query = it }, favs, recent, ::open, ::toggleFav, Modifier.fillMaxSize(), playlist.id)
+            else -> ItemsPane(d, section, cat, query, { query = it }, favs, recent, ::open, ::toggleFav, Modifier.fillMaxSize(), playlist.id, excluded)
         }
+    }
+    CategoryDialogs(
+        playlist.id, section, askPinFor, menuFor, locked,
+        onUnlocked = { c ->
+            askPinFor = null
+            category = c
+            Store.setLastCategory(playlist.id, section, c)
+        },
+        onChanged = {
+            hidden = Store.hiddenCategories(playlist.id, section)
+            locked = Store.lockedCategories(playlist.id, section)
+        },
+        close = {
+            askPinFor = null
+            menuFor = null
+        },
+    )
+}
+
+@Composable
+private fun CategoryDialogs(
+    playlistId: String,
+    section: Section,
+    askPinFor: String?,
+    menuFor: String?,
+    locked: Set<String>,
+    onUnlocked: (String) -> Unit,
+    onChanged: () -> Unit,
+    close: () -> Unit,
+) {
+    val ctx = LocalContext.current
+    askPinFor?.let { c ->
+        PinDialog("\"$c\" is locked. Enter your PIN", close) { pin ->
+            if (Store.checkPin(pin)) {
+                Store.unlockedThisSession.add("$playlistId|${section.name}|$c")
+                onUnlocked(c)
+                null
+            } else {
+                "Wrong PIN"
+            }
+        }
+    }
+    menuFor?.let { c ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = close,
+            containerColor = VipColors.Surface,
+            confirmButton = {},
+            title = { Text(c) },
+            text = {
+                val first = remember { FocusRequester() }
+                AutoFocus(first)
+                Column {
+                    FocusBox(
+                        onClick = {
+                            Store.toggleHidden(playlistId, section, c)
+                            Toast.makeText(ctx, "Hidden. Show it again from Settings.", Toast.LENGTH_SHORT).show()
+                            onChanged()
+                            close()
+                        },
+                        focusRequester = first,
+                        modifier = Modifier.fillMaxWidth(),
+                        padding = PaddingValues(14.dp),
+                    ) { Text("Hide this category") }
+                    FocusBox(
+                        onClick = {
+                            if (!Store.hasPin) {
+                                Toast.makeText(ctx, "Set a parental PIN in Settings first", Toast.LENGTH_LONG).show()
+                            } else {
+                                val nowLocked = Store.toggleLocked(playlistId, section, c)
+                                Toast.makeText(ctx, if (nowLocked) "Locked with your PIN" else "Unlocked", Toast.LENGTH_SHORT).show()
+                                onChanged()
+                            }
+                            close()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        padding = PaddingValues(14.dp),
+                    ) { Text(if (c in locked) "Remove PIN lock" else "Lock with PIN") }
+                }
+            },
+        )
     }
 }
 
@@ -200,17 +306,21 @@ private fun CategoryPane(
     label: (String) -> String,
     favCount: Int,
     recentCount: Int,
+    hidden: Set<String>,
+    locked: Set<String>,
     onPick: (String) -> Unit,
+    onLongPick: (String) -> Unit,
     onPreview: ((String) -> Unit)?,
     modifier: Modifier,
 ) {
-    val cats = remember(d) { listOf(ALL, FAV, RECENT) + d.groups }
+    val cats = remember(d, hidden) { listOf(ALL, FAV, RECENT) + d.groups.filter { it !in hidden } }
     val first = remember { FocusRequester() }
     AutoFocus(first)
     LazyColumn(modifier, contentPadding = PaddingValues(8.dp)) {
         itemsIndexed(cats, key = { _, c -> c }) { i, c ->
             FocusBox(
                 onClick = { onPick(c) },
+                onLongClick = if (c == ALL || c == FAV || c == RECENT) null else ({ onLongPick(c) }),
                 onFocused = onPreview?.let { f -> { f(c) } },
                 selected = c == selected,
                 focusRequester = if (i == 0) first else null,
@@ -220,6 +330,7 @@ private fun CategoryPane(
                     if (c == FAV) Icon(Icons.Filled.Star, null, Modifier.size(18.dp).padding(end = 2.dp))
                     if (c == RECENT) Icon(Icons.Filled.History, null, Modifier.size(18.dp).padding(end = 2.dp))
                     if (c == FAV || c == RECENT) Spacer(Modifier.width(8.dp))
+                    if (c in locked) Icon(Icons.Filled.Lock, "Locked", Modifier.size(16.dp).padding(end = 4.dp))
                     Text(label(c), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     val n = when (c) {
                         ALL -> d.channels.size
@@ -247,26 +358,28 @@ private fun ItemsPane(
     toggleFav: (Channel) -> Unit,
     modifier: Modifier,
     playlistId: String,
+    excluded: Set<String>,
 ) {
     // Plain categories are shown instantly (no copying). Search, Favorites and
     // Recent are computed off the screen thread; typing is debounced.
     val q = query.trim().lowercase()
-    val direct: List<Channel>? = if (q.isEmpty() && cat != FAV && cat != RECENT) {
+    val direct: List<Channel>? = if (q.isEmpty() && cat != FAV && cat != RECENT && (cat != ALL || excluded.isEmpty())) {
         if (cat == ALL) d.channels else d.byGroup[cat] ?: emptyList()
     } else {
         null
     }
     var computed by remember { mutableStateOf<List<Channel>>(emptyList()) }
-    LaunchedEffect(d, cat, q, favs, recent) {
+    LaunchedEffect(d, cat, q, favs, recent, excluded) {
         if (direct != null) return@LaunchedEffect
         if (q.isNotEmpty()) delay(250)
         computed = withContext(Dispatchers.Default) {
+            val all = if (excluded.isEmpty()) d.channels else d.channels.filter { it.group !in excluded }
             val base = when (cat) {
-                ALL -> d.channels
-                FAV -> d.channels.filter { it.url in favs }
+                ALL -> all
+                FAV -> all.filter { it.url in favs }
                 RECENT -> {
                     val byUrl = HashMap<String, Channel>(d.channels.size * 2)
-                    for (c in d.channels) byUrl.putIfAbsent(c.url, c)
+                    for (c in all) byUrl.putIfAbsent(c.url, c)
                     val list = recent.mapNotNull { byUrl[it] }
                     // Continue watching for movies: hide the ones already finished.
                     if (section == Section.MOVIES) {
