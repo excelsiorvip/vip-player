@@ -37,7 +37,7 @@ jobs:
           mkdir -p out
           cp app/build/outputs/apk/release/app-release.apk out/VIP-Player.apk
           CODE=$((100 + GITHUB_RUN_NUMBER))
-          printf '{"versionCode": %d, "versionName": "0.3.%d", "apk": "https://github.com/%s/releases/download/latest/VIP-Player.apk"}\n' "$CODE" "$GITHUB_RUN_NUMBER" "$GITHUB_REPOSITORY" > out/version.json
+          printf '{"versionCode": %d, "versionName": "0.4.%d", "apk": "https://github.com/%s/releases/download/latest/VIP-Player.apk"}\n' "$CODE" "$GITHUB_RUN_NUMBER" "$GITHUB_REPOSITORY" > out/version.json
           cat out/version.json
           ls -la out
 
