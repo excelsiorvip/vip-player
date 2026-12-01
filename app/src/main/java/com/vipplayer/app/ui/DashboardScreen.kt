@@ -2,7 +2,14 @@ package com.vipplayer.app.ui
 
 import android.app.Activity
 import android.widget.Toast
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import com.vipplayer.app.R
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -82,7 +89,6 @@ import java.util.Locale
 private fun clock(): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
 private fun today(): String = SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date())
 
-private val tileShape = RoundedCornerShape(20.dp)
 
 /**
  * Playlist home. Top: logo, a pill with days left / weather / offers, and the
@@ -138,130 +144,199 @@ fun DashboardScreen(playlist: Playlist, nav: Nav) {
         } else {
             Store.cached(playlist.id, s)?.channels?.size
         }
-        return n?.toString()
+        return n?.let { "%,d".format(it) }
     }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 16.dp)) {
-        // ---- Top bar
-        Row(Modifier.fillMaxWidth().height(58.dp), verticalAlignment = Alignment.CenterVertically) {
-            BrandLogo()
-            Spacer(Modifier.weight(1f))
-            InfoPill(account, weather) { nav.push(Route.Offers(playlist)) }
-            Spacer(Modifier.weight(1f))
-            Column(horizontalAlignment = Alignment.End) {
-                Text(now, style = goldText(30.sp))
-                Text(date, fontSize = 12.sp, color = VipColors.TextDim)
-            }
-        }
-        Spacer(Modifier.height(18.dp))
-        // ---- Tiles
-        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            HomeTile(
-                Icons.Outlined.LiveTv, "Live TV", count(Section.LIVE), big = true, focus = first,
-                modifier = Modifier.weight(0.3f).fillMaxHeight(),
-            ) { nav.push(Route.Browse(playlist, Section.LIVE)) }
-            Column(Modifier.weight(0.7f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Row(Modifier.weight(0.47f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    HomeTile(Icons.Outlined.Movie, "Movies", count(Section.MOVIES), wide = true, modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        nav.push(Route.Browse(playlist, Section.MOVIES))
-                    }
-                    HomeTile(Icons.Outlined.VideoLibrary, "Series", count(Section.SERIES), wide = true, modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        nav.push(Route.Browse(playlist, Section.SERIES))
-                    }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Image(
+            painterResource(R.drawable.home_bg), null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+        Column(Modifier.fillMaxSize().padding(horizontal = 30.dp, vertical = 14.dp)) {
+            // ---- Top bar: logo | pill | clock
+            Row(Modifier.fillMaxWidth().height(72.dp), verticalAlignment = Alignment.CenterVertically) {
+                Image(painterResource(R.drawable.vip_logo), "VIP Player", modifier = Modifier.height(64.dp))
+                Spacer(Modifier.width(16.dp))
+                Box(Modifier.width(1.dp).height(40.dp).background(Brush.verticalGradient(listOf(Color.Transparent, VipColors.Accent, Color.Transparent))))
+                Spacer(Modifier.width(16.dp))
+                InfoPill(account, weather, Modifier.weight(1f)) { nav.push(Route.Offers(playlist)) }
+                Spacer(Modifier.width(24.dp))
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(now, fontSize = 32.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text(date, fontSize = 13.sp, color = Color.White.copy(alpha = 0.85f))
                 }
-                Row(Modifier.weight(0.53f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    HomeTile(Icons.Outlined.SportsSoccer, "Sports", null, modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        nav.push(Route.Sports(playlist))
-                    }
-                    HomeTile(Icons.Outlined.AccountCircle, "Account", null, modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        nav.push(Route.Account(playlist))
-                    }
-                    HomeTile(Icons.Outlined.Settings, "Settings", null, modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        nav.push(Route.Settings)
-                    }
-                    Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        HomeTile(
-                            Icons.Outlined.Autorenew, if (reloading) "Updating" else "Reload", null, small = true, busy = reloading,
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                        ) { reload() }
-                        HomeTile(Icons.Outlined.PowerSettingsNew, "Exit", null, small = true, modifier = Modifier.weight(1f).fillMaxWidth()) {
-                            (ctx as? Activity)?.finishAffinity()
-                        }
-                    }
+            }
+            Spacer(Modifier.height(16.dp))
+            // ---- Three big tiles
+            Row(Modifier.weight(0.64f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                BigTile(R.drawable.tile_live, Icons.Outlined.LiveTv, "Live TV", count(Section.LIVE)?.let { "$it Channels" }, first, Modifier.weight(1f).fillMaxHeight()) {
+                    nav.push(Route.Browse(playlist, Section.LIVE))
+                }
+                BigTile(R.drawable.tile_movies, Icons.Outlined.Movie, "Movies", count(Section.MOVIES)?.let { "$it Titles" }, null, Modifier.weight(1f).fillMaxHeight()) {
+                    nav.push(Route.Browse(playlist, Section.MOVIES))
+                }
+                BigTile(R.drawable.tile_series, Icons.Outlined.VideoLibrary, "Series", count(Section.SERIES)?.let { "$it Titles" }, null, Modifier.weight(1f).fillMaxHeight()) {
+                    nav.push(Route.Browse(playlist, Section.SERIES))
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            // ---- Six small tiles
+            Row(Modifier.weight(0.3f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                val m = Modifier.weight(1f).fillMaxHeight()
+                SmallTile(Icons.Outlined.SportsSoccer, "Sports", m) { nav.push(Route.Sports(playlist)) }
+                SmallTile(Icons.Outlined.StarBorder, "Favorites", m) { nav.push(Route.Favorites(playlist)) }
+                SmallTile(Icons.Outlined.Person, "Account", m) { nav.push(Route.Account(playlist)) }
+                SmallTile(Icons.Outlined.Settings, "Settings", m) { nav.push(Route.Settings) }
+                SmallTile(Icons.Outlined.Sync, if (reloading) "Updating" else "Reload", m, busy = reloading) { reload() }
+                SmallTile(Icons.Outlined.PowerSettingsNew, "Exit", m) { (ctx as? Activity)?.finishAffinity() }
+            }
+            Spacer(Modifier.height(6.dp))
+        }
+    }
+}
+
+private val bigShape = RoundedCornerShape(22.dp)
+private val smallShape = RoundedCornerShape(18.dp)
+
+/** Large tile: themed picture, gold line icon, big title and a count pill. Focused: bright gold glowing frame. */
+@Composable
+private fun BigTile(
+    art: Int,
+    icon: ImageVector,
+    title: String,
+    count: String?,
+    focus: FocusRequester?,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    var glow by remember { mutableStateOf(false) }
+    FocusBox(
+        onClick = onClick,
+        focusRequester = focus,
+        shape = bigShape,
+        padding = PaddingValues(0.dp),
+        modifier = modifier.shadow(if (glow) 24.dp else 0.dp, bigShape, ambientColor = VipColors.Accent, spotColor = VipColors.Accent),
+    ) { focused ->
+        LaunchedEffect(focused) { glow = focused }
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            Image(painterResource(art), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x33000000), Color(0x66000000), Color(0xB3000000)))))
+            Box(
+                Modifier.fillMaxSize().border(
+                    if (focused) 3.dp else 1.dp,
+                    if (focused) Brush.linearGradient(listOf(Color(0xFFFFE9A8), Color(0xFFFFB300), Color(0xFFFFE9A8))) else Brush.linearGradient(MetalGold.map { it.copy(alpha = 0.45f) }),
+                    bigShape,
+                ),
+            )
+            Column(Modifier.align(Alignment.Center).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(icon, null, Modifier.size(if (focused) 70.dp else 62.dp), tint = if (focused) VipColors.Accent2 else VipColors.Accent)
+                Spacer(Modifier.height(6.dp))
+                Text(title, color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                if (count != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        count,
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        modifier = Modifier
+                            .background(Color(0x99000000), RoundedCornerShape(20.dp))
+                            .border(1.dp, Brush.horizontalGradient(MetalGold), RoundedCornerShape(20.dp))
+                            .padding(horizontal = 22.dp, vertical = 5.dp),
+                    )
                 }
             }
         }
     }
 }
 
-/** Gold gradient text. */
-private fun goldText(size: TextUnit) = TextStyle(
-    brush = Brush.verticalGradient(listOf(Color(0xFFF7E7A1), Color(0xFFD9B44A), Color(0xFF9C7A2A))),
-    fontSize = size,
-    fontWeight = FontWeight.Bold,
-)
-
+/** Small glass tile with a gold icon and a gold glow along the bottom edge. */
 @Composable
-private fun BrandLogo() {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+private fun SmallTile(icon: ImageVector, label: String, modifier: Modifier, busy: Boolean = false, onClick: () -> Unit) {
+    var glow by remember { mutableStateOf(false) }
+    FocusBox(
+        onClick = onClick,
+        shape = smallShape,
+        padding = PaddingValues(0.dp),
+        modifier = modifier.shadow(if (glow) 18.dp else 0.dp, smallShape, ambientColor = VipColors.Accent, spotColor = VipColors.Accent),
+    ) { focused ->
+        LaunchedEffect(focused) { glow = focused }
         Box(
-            Modifier.size(46.dp).clip(CircleShape)
-                .background(Brush.linearGradient(MetalGold))
-                .padding(2.dp).clip(CircleShape).background(Color.Black),
+            Modifier.fillMaxSize()
+                .background(Brush.verticalGradient(listOf(Color(0xFF1C1A17), Color(0xFF0A0908))))
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent, Color(0x55D9B44A))))
+                .border(
+                    if (focused) 3.dp else 1.dp,
+                    if (focused) Brush.linearGradient(listOf(Color(0xFFFFE9A8), Color(0xFFFFB300), Color(0xFFFFE9A8))) else Brush.verticalGradient(listOf(Color(0x40D9B44A), Color(0xCCD9B44A))),
+                    smallShape,
+                ),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Outlined.PlayCircle, null, tint = VipColors.Accent2, modifier = Modifier.size(28.dp))
-        }
-        Spacer(Modifier.width(10.dp))
-        Column {
-            Text("VIP", style = goldText(24.sp).copy(fontWeight = FontWeight.Black, letterSpacing = 3.sp))
-            Text("PLAYER", fontSize = 10.sp, color = VipColors.TextDim, letterSpacing = 4.sp)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (busy) {
+                    CircularProgressIndicator(Modifier.size(34.dp), strokeWidth = 2.dp, color = VipColors.Accent)
+                } else {
+                    Icon(icon, null, Modifier.size(if (focused) 40.dp else 36.dp), tint = if (focused) VipColors.Accent2 else VipColors.Accent)
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(label, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            }
         }
     }
 }
 
 @Composable
-private fun InfoPill(account: AccountInfo?, weather: WeatherNow?, onOffers: () -> Unit) {
+private fun InfoPill(account: AccountInfo?, weather: WeatherNow?, modifier: Modifier, onOffers: () -> Unit) {
     val shape = RoundedCornerShape(30.dp)
     Row(
-        Modifier.height(50.dp)
+        modifier.height(56.dp)
             .background(Brush.verticalGradient(GlassFill), shape)
             .border(1.dp, Brush.horizontalGradient(MetalGold), shape)
             .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val days = account?.expires?.let { ((it - System.currentTimeMillis()) / 86_400_000L).coerceAtLeast(0) }
-        PillPart(
-            Icons.Outlined.EventAvailable,
-            when {
-                account == null -> "Subscription"
-                days == null -> "No expiry"
-                days == 1L -> "1 day left"
-                else -> "$days days left"
-            },
-        )
+        Row(Modifier.weight(1f).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.EventAvailable, null, Modifier.size(26.dp), tint = VipColors.Accent)
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text("Expires in", fontSize = 12.sp, color = Color.White.copy(alpha = 0.8f))
+                Text(
+                    when {
+                        account == null -> "…"
+                        days == null -> "Unlimited"
+                        days == 1L -> "1 day"
+                        else -> "$days days"
+                    },
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                )
+            }
+        }
         PillDivider()
         PillPart(
+            Modifier.weight(1f),
             weatherIcon(weather?.code),
             weather?.let { w -> listOf(w.city, "${w.tempC}°C").filter { it.isNotBlank() }.joinToString("  ") } ?: "Weather",
         )
         PillDivider()
-        FocusBox(onClick = onOffers, shape = RoundedCornerShape(24.dp), padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) { focused ->
+        FocusBox(onClick = onOffers, shape = RoundedCornerShape(24.dp), padding = PaddingValues(horizontal = 18.dp, vertical = 8.dp), modifier = Modifier.padding(horizontal = 8.dp)) { focused ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.CardGiftcard, "Offers", Modifier.size(20.dp), tint = if (focused) VipColors.OnAccent else VipColors.Accent)
-                Spacer(Modifier.width(8.dp))
-                Text("Offers", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Icon(Icons.Outlined.CardGiftcard, "Offers", Modifier.size(26.dp), tint = if (focused) VipColors.OnAccent else VipColors.Accent)
+                Spacer(Modifier.width(10.dp))
+                Text("Offers", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }
 }
 
 @Composable
-private fun PillPart(icon: ImageVector, text: String) {
-    Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, Modifier.size(20.dp), tint = VipColors.Accent)
-        Spacer(Modifier.width(8.dp))
-        Text(text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+private fun PillPart(modifier: Modifier, icon: ImageVector, text: String) {
+    Row(modifier.padding(horizontal = 14.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, Modifier.size(26.dp), tint = VipColors.Accent)
+        Spacer(Modifier.width(10.dp))
+        Text(text, fontSize = 16.sp, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -276,109 +351,4 @@ private fun weatherIcon(code: Int?): ImageVector = when (code) {
     in 71..77, 85, 86 -> Icons.Outlined.AcUnit
     in 95..99 -> Icons.Outlined.Thunderstorm
     else -> Icons.Outlined.WaterDrop
-}
-
-/**
- * Glass tile with a thin metallic gold edge. Focused: filled with metallic
- * gold, a soft gold glow, and dark icon and text.
- */
-@Composable
-private fun HomeTile(
-    icon: ImageVector,
-    label: String,
-    count: String?,
-    modifier: Modifier,
-    big: Boolean = false,
-    wide: Boolean = false,
-    small: Boolean = false,
-    busy: Boolean = false,
-    focus: FocusRequester? = null,
-    onClick: () -> Unit,
-) {
-    var glow by remember { mutableStateOf(false) }
-    FocusBox(
-        onClick = onClick,
-        focusRequester = focus,
-        shape = tileShape,
-        padding = PaddingValues(0.dp),
-        modifier = modifier.shadow(if (glow) 18.dp else 0.dp, tileShape, ambientColor = VipColors.Accent, spotColor = VipColors.Accent),
-    ) { focused ->
-        LaunchedEffect(focused) { glow = focused }
-        Box(
-            Modifier.fillMaxSize()
-                .background(
-                    if (focused) Brush.linearGradient(MetalGold) else Brush.linearGradient(listOf(Color(0xFF1B1A1E), Color(0xFF0B0B0D))),
-                    tileShape,
-                )
-                .border(
-                    1.dp,
-                    if (focused) Brush.linearGradient(listOf(Color.White, Color.White)) else Brush.linearGradient(MetalGold.map { it.copy(alpha = 0.55f) }),
-                    tileShape,
-                ),
-        ) {
-            TileContent(icon, label, count, focused, big, wide, small, busy)
-        }
-    }
-}
-
-@Composable
-private fun BoxScope.TileContent(
-    icon: ImageVector,
-    label: String,
-    count: String?,
-    focused: Boolean,
-    big: Boolean,
-    wide: Boolean,
-    small: Boolean,
-    busy: Boolean,
-) {
-    val fg = if (focused) Color(0xFF0A0A0A) else Color.White
-    val iconTint = if (focused) Color(0xFF0A0A0A) else VipColors.Accent
-    val iconSize: Dp = when {
-        big -> 64.dp
-        small -> 24.dp
-        else -> 34.dp
-    }
-    when {
-        small -> Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
-            if (busy) {
-                CircularProgressIndicator(Modifier.size(iconSize), strokeWidth = 2.dp, color = iconTint)
-            } else {
-                Icon(icon, null, Modifier.size(iconSize), tint = iconTint)
-            }
-            Spacer(Modifier.width(8.dp))
-            Text(label, color = fg, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-        }
-        wide -> Row(Modifier.align(Alignment.CenterStart).padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconRing(icon, iconSize, iconTint, focused)
-            Spacer(Modifier.width(18.dp))
-            Column {
-                Text(label, color = fg, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
-                if (count != null) Text(count, color = fg.copy(alpha = 0.7f), fontSize = 13.sp)
-            }
-        }
-        else -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-            IconRing(icon, iconSize, iconTint, focused)
-            Spacer(Modifier.height(if (big) 18.dp else 10.dp))
-            Text(label, color = fg, fontSize = if (big) 30.sp else 17.sp, fontWeight = FontWeight.ExtraBold)
-            if (count != null) Text(count, color = fg.copy(alpha = 0.7f), fontSize = if (big) 15.sp else 12.sp)
-        }
-    }
-}
-
-/** Icon inside a thin gold ring: the modern line-icon look. */
-@Composable
-private fun IconRing(icon: ImageVector, size: Dp, tint: Color, focused: Boolean) {
-    Box(
-        Modifier.size(size * 1.7f).clip(CircleShape)
-            .border(
-                1.5.dp,
-                if (focused) Brush.linearGradient(listOf(Color(0xFF0A0A0A), Color(0xFF0A0A0A))) else Brush.linearGradient(MetalGold),
-                CircleShape,
-            )
-            .background(if (focused) Color(0x1A000000) else Color(0x14D9B44A)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, null, Modifier.size(size), tint = tint)
-    }
 }
