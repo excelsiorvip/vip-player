@@ -49,10 +49,14 @@ import coil.compose.AsyncImage
 /** Movie details: poster, plot, rating, year, genre, and Play / Resume. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun MovieScreen(playlist: Playlist, movie: Channel) {
+fun MovieScreen(playlist: Playlist, movie: Channel, nav: com.vipplayer.app.Nav) {
     val ctx = LocalContext.current
     var info by remember { mutableStateOf(MediaInfo()) }
-    LaunchedEffect(movie.url) { info = runCatching { Store.movieInfo(playlist, movie) }.getOrDefault(MediaInfo()) }
+    var loaded by remember { mutableStateOf(false) }
+    LaunchedEffect(movie.url) {
+        info = runCatching { Store.movieInfo(playlist, movie) }.getOrDefault(MediaInfo())
+        loaded = true
+    }
     var progress by remember { mutableStateOf(Store.progress(playlist.id, movie.url)) }
     var fav by remember { mutableStateOf(movie.url in Store.favorites(playlist.id)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -104,20 +108,8 @@ fun MovieScreen(playlist: Playlist, movie: Channel) {
                 Spacer(Modifier.height(12.dp))
                 Text("Director: ${info.director}", color = VipColors.TextDim, fontSize = 13.sp)
             }
-            if (info.cast.isNotEmpty()) {
-                Spacer(Modifier.height(14.dp))
-                Text("Cast", fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(6.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    info.cast.split(',').map { it.trim() }.filter { it.isNotEmpty() }.take(12).forEach { name ->
-                        Text(
-                            name,
-                            fontSize = 13.sp,
-                            modifier = Modifier.background(PanelColor, RoundedCornerShape(14.dp)).padding(horizontal = 10.dp, vertical = 5.dp),
-                        )
-                    }
-                }
-            }
+            Spacer(Modifier.height(16.dp))
+            CastSection(playlist, false, movie.name, info, loaded, nav)
         }
     }
 

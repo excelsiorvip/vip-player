@@ -158,6 +158,8 @@ data class MediaInfo(
     val backdrop: String = "",
     /** YouTube video id or link, from the provider. */
     val trailer: String = "",
+    /** The Movie Database id, when the provider has it. */
+    val tmdbId: String = "",
 )
 
 /** A YouTube link for [trailer] (an id or a full link), or null. */

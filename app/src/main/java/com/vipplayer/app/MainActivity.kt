@@ -44,6 +44,7 @@ sealed interface Route {
     data object Settings : Route
     data class Guide(val playlist: Playlist, val group: String?) : Route
     data class Recordings(val playlist: Playlist) : Route
+    data class Actor(val playlist: Playlist, val tv: Boolean, val person: com.vipplayer.app.data.CastMember) : Route
 }
 
 class Nav(
@@ -112,8 +113,9 @@ private fun AppRoot() {
                 }
                 is Route.Guide -> GuideScreen(top.playlist, top.group, nav)
                 is Route.Recordings -> RecordingsScreen(top.playlist, nav)
-                is Route.Series -> SeriesScreen(top.playlist, top.series)
-                is Route.Movie -> MovieScreen(top.playlist, top.movie)
+                is Route.Series -> SeriesScreen(top.playlist, top.series, nav)
+                is Route.Movie -> MovieScreen(top.playlist, top.movie, nav)
+                is Route.Actor -> com.vipplayer.app.ui.ActorScreen(top.playlist, top.tv, top.person, nav)
                 is Route.Search -> SearchScreen(top.playlist, nav)
                 Route.Settings -> SettingsScreen()
             }

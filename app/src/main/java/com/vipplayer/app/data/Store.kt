@@ -375,6 +375,11 @@ object Store {
         get() = prefs.getBoolean("start_on_boot", false)
         set(v) = prefs.edit().putBoolean("start_on_boot", v).apply()
 
+    /** The person's own TMDB key (actor photos); empty = not used. */
+    var tmdbKey: String
+        get() = prefs.getString("tmdb_key", "") ?: ""
+        set(v) = prefs.edit().putString("tmdb_key", v.trim()).apply()
+
     /** Colour theme name, see ui/Theme.kt. */
     var theme: String
         get() = prefs.getString("theme", "purple") ?: "purple"

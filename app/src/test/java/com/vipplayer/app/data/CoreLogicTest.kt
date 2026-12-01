@@ -109,4 +109,19 @@ class CoreLogicTest {
         assertNull(trailerUrl("null"))
         assertNull(trailerUrl("not a valid id!"))
     }
+
+    @Test
+    fun titlesAreCleanedAndMatched() {
+        assertEquals("The Matrix", cleanTitle("EN - The Matrix (1999) 4K"))
+        assertEquals("Inception", cleanTitle("|FR| Inception 2010 FHD"))
+        assertEquals("2012", cleanTitle("2012 (2009)"))
+        assertEquals(titleKey("Amélie"), titleKey("AMELIE (2001)"))
+        val items = listOf(
+            Channel("EN - The Matrix (1999)", "u1", "", "A"),
+            Channel("The Matrix Reloaded", "u2", "", "A"),
+            Channel("Speed 4K", "u3", "", "B"),
+        )
+        val found = matchCredits(items, listOf(Credit("The Matrix", "The Matrix", "1999"), Credit("Speed", "Speed", "1994")))
+        assertEquals(listOf("u1", "u3"), found.map { it.url })
+    }
 }

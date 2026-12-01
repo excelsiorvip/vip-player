@@ -9,6 +9,7 @@ import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.VpnKey
 import com.vipplayer.app.PlayerLauncher
 
 import android.widget.Toast
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -195,6 +197,7 @@ private fun settingRows(
             Store.subtitleBackground = !Store.subtitleBackground
         },
         Triple(Icons.Filled.OpenInNew, "Video player", PlayerLauncher.choices.firstOrNull { it.first == Store.externalPlayer }?.second ?: "VIP Player") to { setPicker("player") },
+        Triple(Icons.Filled.VpnKey, "TMDB key (actor photos)", if (Store.tmdbKey.isNotBlank()) "Set" else "Not set. Your own free key from themoviedb.org") to { setPicker("tmdb") },
         Triple(Icons.Filled.ColorLens, "Theme", Palettes.firstOrNull { it.id == Store.theme }?.label ?: "Purple night") to { setPicker("theme") },
         Triple(Icons.Filled.PowerSettingsNew, "Open on device start", if (Store.startOnBoot) "On" else "Off") to {
             Store.startOnBoot = !Store.startOnBoot
@@ -274,6 +277,40 @@ private fun SettingsDialogs(
             { VipColors.set(it); setPicker(null); changed() },
             { setPicker(null) },
         )
+        "tmdb" -> {
+            var text by remember { mutableStateOf(Store.tmdbKey) }
+            AlertDialog(
+                onDismissRequest = { setPicker(null) },
+                containerColor = VipColors.Surface,
+                title = { Text("TMDB key", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column {
+                        Text(
+                            "Used for actor photos and to find an actor's other titles. Get a free key at themoviedb.org " +
+                                "(your account > Settings > API), then paste the API key or the read access token here.",
+                            fontSize = 13.sp,
+                            color = VipColors.TextDim,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        TvTextField(text, { text = it }, "Key")
+                    }
+                },
+                confirmButton = {
+                    FocusBox(onClick = {
+                        Store.tmdbKey = text
+                        setPicker(null)
+                        changed()
+                    }) { Text("Save") }
+                },
+                dismissButton = {
+                    FocusBox(onClick = {
+                        Store.tmdbKey = ""
+                        setPicker(null)
+                        changed()
+                    }) { Text("Remove") }
+                },
+            )
+        }
         "subs" -> ChoiceDialog(
             "Subtitles",
             listOf("" to "Off", "auto" to "Stream default") + languages.drop(1),

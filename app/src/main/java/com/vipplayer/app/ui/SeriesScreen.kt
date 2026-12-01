@@ -49,7 +49,8 @@ import kotlinx.coroutines.CancellationException
 
 /** Series details on top, seasons in a row, episodes below with watched marks. */
 @Composable
-fun SeriesScreen(playlist: Playlist, series: Channel) {
+fun SeriesScreen(playlist: Playlist, series: Channel, nav: com.vipplayer.app.Nav) {
+    var showCast by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
     var details by remember { mutableStateOf<SeriesDetails?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -106,6 +107,11 @@ fun SeriesScreen(playlist: Playlist, series: Channel) {
                             Spacer(Modifier.width(12.dp))
                             TrailerButton(t)
                         }
+                        Spacer(Modifier.width(8.dp))
+                        ActionButton(androidx.compose.material.icons.Icons.Filled.People, "Cast", { showCast = true })
+                    }
+                    if (showCast) {
+                        CastDialog(playlist, true, series.name, d.info, nav) { showCast = false }
                     }
                     Spacer(Modifier.height(8.dp))
                 }

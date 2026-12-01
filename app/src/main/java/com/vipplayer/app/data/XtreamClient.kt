@@ -231,6 +231,7 @@ class XtreamClient(server: String, private val username: String, private val pas
             poster = str("movie_image", "cover_big", "cover"),
             backdrop = if (backdrop == "null") "" else backdrop,
             trailer = str("youtube_trailer", "trailer"),
+            tmdbId = str("tmdb_id", "tmdb").filter { it.isDigit() },
         )
     }
 
