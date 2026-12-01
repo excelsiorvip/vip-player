@@ -66,6 +66,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.VideoSize
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
@@ -130,6 +131,9 @@ class PlayerActivity : ComponentActivity() {
     private var forceHls = false
     private var resumeAt = 0L
     private var resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+
+    /** 0 = Auto (default), 1 = Fit, 2 = Zoom, 3 = Stretch. */
+    private var pictureMode = 0
 
     private val live get() = PlayerQueue.live
     private val channel get() = PlayerQueue.channels[index]
@@ -212,6 +216,10 @@ class PlayerActivity : ComponentActivity() {
                 }
             }
 
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                applyPicture()
+            }
+
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 paused = !isPlaying && !player.playWhenReady
             }
@@ -234,6 +242,10 @@ class PlayerActivity : ComponentActivity() {
             keepScreenOn = true
             setShutterBackgroundColor(AndroidColor.BLACK)
             isFocusable = false
+            // Screen rotated or resized: recompute the automatic picture shape.
+            addOnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
+                if (r - l != oldR - oldL || b - t != oldB - oldT) applyPicture()
+            }
         }
 
         setContent { VipTheme { Screen() } }
@@ -276,9 +288,9 @@ class PlayerActivity : ComponentActivity() {
         status = null
         forceHls = false
         resumeAt = 0
-        // Every channel starts in Fit: the whole picture, as big as the screen allows.
-        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-        playerView.resizeMode = resizeMode
+        // Every channel starts in Auto, which adapts to that channel's real shape.
+        pictureMode = 0
+        applyPicture()
         open()
     }
 
@@ -303,17 +315,47 @@ class PlayerActivity : ComponentActivity() {
         showOverlay()
     }
 
-    private fun cycleResize() {
-        resizeMode = when (resizeMode) {
-            AspectRatioFrameLayout.RESIZE_MODE_FIT -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-            AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_FILL
-            else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+    /**
+     * Auto picks the best shape per channel from its real aspect ratio
+     * (including non-square pixels):
+     * - shape within 12% of the screen: fill the screen, adjusting by at most
+     *   12% (invisible), so there are no black bars and nothing is cut;
+     * - very different shape (e.g. 4:3 on a 16:9 TV): show the whole picture
+     *   as large as possible, with bars, never cropped or distorted.
+     */
+    private fun applyPicture() {
+        val mode = when (pictureMode) {
+            1 -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+            2 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            3 -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+            else -> {
+                val v = player.videoSize
+                val w = playerView.width
+                val h = playerView.height
+                if (v.width <= 0 || v.height <= 0 || w <= 0 || h <= 0) {
+                    AspectRatioFrameLayout.RESIZE_MODE_FIT
+                } else {
+                    val videoRatio = v.width * v.pixelWidthHeightRatio / v.height
+                    val screenRatio = w.toFloat() / h
+                    val diff = abs(videoRatio / screenRatio - 1f)
+                    if (diff <= 0.12f) AspectRatioFrameLayout.RESIZE_MODE_FILL else AspectRatioFrameLayout.RESIZE_MODE_FIT
+                }
+            }
         }
-        playerView.resizeMode = resizeMode
-        val name = when (resizeMode) {
-            AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> "Zoom"
-            AspectRatioFrameLayout.RESIZE_MODE_FILL -> "Stretch"
-            else -> "Fit"
+        if (mode != resizeMode) {
+            resizeMode = mode
+            playerView.resizeMode = mode
+        }
+    }
+
+    private fun cycleResize() {
+        pictureMode = (pictureMode + 1) % 4
+        applyPicture()
+        val name = when (pictureMode) {
+            1 -> "Fit (whole picture)"
+            2 -> "Zoom (fill, may crop)"
+            3 -> "Stretch"
+            else -> "Auto"
         }
         Toast.makeText(this, "Picture: $name", Toast.LENGTH_SHORT).show()
     }
