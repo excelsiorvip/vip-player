@@ -187,7 +187,7 @@ fun BrowseScreen(playlist: Playlist, section: Section, nav: Nav) {
                     onPick = { pick(it) },
                     onLongPick = { menuFor = it },
                     onPreview = { previewCat = it },
-                    modifier = Modifier.width(300.dp).fillMaxHeight(),
+                    modifier = Modifier.width(if (section == Section.LIVE) 300.dp else 220.dp).fillMaxHeight(),
                 )
                 Box(Modifier.width(1.dp).fillMaxHeight().background(VipColors.SurfaceHigh))
                 ItemsPane(d, section, cat ?: ALL, query, { query = it }, favs, recent, ::open, ::toggleFav, Modifier.weight(1f), playlist.id, excluded)
@@ -445,8 +445,10 @@ private fun ItemsPane(
                     }
                 }
             } else {
+                // 5 posters per row (4 on narrow panes).
+                val cols = if (LocalConfiguration.current.screenWidthDp < 640) 4 else 5
                 LazyVerticalGrid(
-                    columns = GridCells.Adaptive(130.dp),
+                    columns = GridCells.Fixed(cols),
                     state = rememberLazyGridState(),
                     contentPadding = PaddingValues(10.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),

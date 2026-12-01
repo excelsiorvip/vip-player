@@ -82,6 +82,7 @@ import androidx.media3.ui.PlayerView
 import com.vipplayer.app.MultiScreenActivity
 import com.vipplayer.app.Nav
 import com.vipplayer.app.PlayerActivity
+import com.vipplayer.app.LivePlayer
 import com.vipplayer.app.PlayerFactory
 import com.vipplayer.app.PlayerQueue
 import com.vipplayer.app.Route
@@ -153,7 +154,9 @@ fun LiveScreen(playlist: Playlist, nav: Nav) {
     }
 
     // ---- Preview player: one player, reused for every channel.
-    val player = remember { PlayerFactory.create(ctx, small = true) }
+    // Shared with the full screen player, so going full screen does not reload.
+    val player = remember { LivePlayer.obtain(ctx) }
+    var bindTick by remember { mutableIntStateOf(0) }
     var playing by remember { mutableStateOf<Channel?>(null) }
     var restart by remember { mutableIntStateOf(0) }
     var previewBuffering by remember { mutableStateOf(false) }
@@ -167,6 +170,7 @@ fun LiveScreen(playlist: Playlist, nav: Nav) {
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                if (LivePlayer.inFullscreen) return
                 if (!forceHls && error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED) {
                     forceHls = true
                 } else {
@@ -177,22 +181,41 @@ fun LiveScreen(playlist: Playlist, nav: Nav) {
         player.addListener(l)
         onDispose {
             player.removeListener(l)
-            player.release()
+            if (!LivePlayer.inFullscreen) LivePlayer.release()
         }
     }
     LaunchedEffect(playing?.url, restart, forceHls) {
         val ch = playing ?: return@LaunchedEffect
+        if (LivePlayer.inFullscreen) return@LaunchedEffect
+        // Already playing this channel (for example back from full screen): keep it.
+        val st = player.playbackState
+        if (LivePlayer.url == ch.url && LivePlayer.hls == forceHls && (st == Player.STATE_READY || st == Player.STATE_BUFFERING)) return@LaunchedEffect
         previewError = null
+        LivePlayer.url = ch.url
+        LivePlayer.hls = forceHls
+        LivePlayer.channel = ch
         player.setMediaItem(PlayerFactory.item(ch.url, forceHls).build())
         player.prepare()
         player.playWhenReady = true
     }
     // Free the provider connection while the full screen player (or another app) is open.
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player.stop() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        if (!LivePlayer.inFullscreen) player.stop()
+    }
     LifecycleEventEffect(Lifecycle.Event.ON_START) {
         favs = Store.favorites(playlist.id)
         recent = Store.recent(playlist.id)
-        if (playing != null) restart++
+        if (!LivePlayer.inPip) {
+            val wasFull = LivePlayer.inFullscreen
+            LivePlayer.inFullscreen = false
+            if (wasFull) {
+                LivePlayer.setFullQuality(false)
+                // Channel changed in full screen: show that one, still without reloading.
+                LivePlayer.channel?.let { if (it.url != playing?.url) playing = it }
+                bindTick++
+            }
+            if (playing != null) restart++
+        }
     }
 
     var epg by remember { mutableStateOf<List<EpgEntry>>(emptyList()) }
@@ -211,7 +234,7 @@ fun LiveScreen(playlist: Playlist, nav: Nav) {
 
     fun fullScreen(list: List<Channel>, ch: Channel) {
         val i = list.indexOfFirst { it.url == ch.url }.coerceAtLeast(0)
-        player.stop()
+        if (LivePlayer.url == ch.url) LivePlayer.inFullscreen = true else player.stop()
         PlayerQueue.set(playlist.id, list.ifEmpty { listOf(ch) }, if (list.isEmpty()) 0 else i, live = true)
         ctx.startActivity(Intent(ctx, PlayerActivity::class.java))
     }
@@ -248,7 +271,7 @@ fun LiveScreen(playlist: Playlist, nav: Nav) {
                         modifier = Modifier.weight(0.29f).fillMaxHeight(),
                     )
                     PreviewColumn(
-                        player, playing, previewBuffering, previewError, epg, playing?.url in favs,
+                        player, bindTick, playing, previewBuffering, previewError, epg, playing?.url in favs,
                         onFullScreen = { playing?.let { fullScreen(channels, it) } },
                         onGuide = { nav.push(Route.Guide(playlist, category.takeIf { !it.startsWith("\u0000") })) },
                         onFav = { playing?.let(::toggleFav) },
@@ -513,6 +536,7 @@ private fun SearchBox(value: String, onChange: (String) -> Unit, label: String) 
 @Composable
 private fun PreviewColumn(
     player: Player,
+    bindTick: Int,
     playing: Channel?,
     buffering: Boolean,
     error: String?,
@@ -541,6 +565,14 @@ private fun PreviewColumn(
                             setShutterBackgroundColor(AndroidColor.BLACK)
                             isFocusable = false
                             isClickable = false
+                        }
+                    },
+                    // Back from full screen: take the picture back.
+                    update = { view ->
+                        if (view.tag != bindTick) {
+                            view.tag = bindTick
+                            view.player = null
+                            view.player = player
                         }
                     },
                     modifier = Modifier.fillMaxSize(),

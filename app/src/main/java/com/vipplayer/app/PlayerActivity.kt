@@ -261,8 +261,40 @@ class PlayerActivity : ComponentActivity() {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
 
-        player = PlayerFactory.create(this)
-        player.addListener(object : Player.Listener {
+        // Coming from the live preview: keep using its player, so nothing reloads.
+        val shared = if (live && !PlayerQueue.catchup) LivePlayer.borrow(channel.url) else null
+        if (shared != null) {
+            borrowed = true
+            player = shared
+            LivePlayer.setFullQuality(true)
+        } else {
+            player = PlayerFactory.create(this)
+        }
+        player.addListener(listener)
+        buffering = player.playbackState != Player.STATE_READY
+
+        playerView = PlayerView(this).apply {
+            useController = false
+            player = this@PlayerActivity.player
+            resizeMode = this@PlayerActivity.resizeMode
+            keepScreenOn = true
+            setShutterBackgroundColor(AndroidColor.BLACK)
+            isFocusable = false
+            // Screen rotated or resized: recompute the automatic picture shape.
+            addOnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
+                if (r - l != oldR - oldL || b - t != oldB - oldT) applyPicture()
+            }
+        }
+
+        setContent { VipTheme { Screen() } }
+        open(reuse = borrowed)
+        handler.post(tick)
+    }
+
+    /** Using the live preview's player (see [LivePlayer]). */
+    private var borrowed = false
+
+    private val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING || state == Player.STATE_IDLE
                 handler.removeCallbacks(stallCheck)
@@ -308,24 +340,6 @@ class PlayerActivity : ComponentActivity() {
                 }
                 reconnect("Stream error")
             }
-        })
-
-        playerView = PlayerView(this).apply {
-            useController = false
-            player = this@PlayerActivity.player
-            resizeMode = this@PlayerActivity.resizeMode
-            keepScreenOn = true
-            setShutterBackgroundColor(AndroidColor.BLACK)
-            isFocusable = false
-            // Screen rotated or resized: recompute the automatic picture shape.
-            addOnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
-                if (r - l != oldR - oldL || b - t != oldB - oldT) applyPicture()
-            }
-        }
-
-        setContent { VipTheme { Screen() } }
-        open()
-        handler.post(tick)
     }
 
     /** Another channel picked in the app while this player is still open (picture-in-picture). */
@@ -347,7 +361,7 @@ class PlayerActivity : ComponentActivity() {
         open()
     }
 
-    private fun open() {
+    private fun open(reuse: Boolean = false) {
         handler.removeCallbacks(retry)
         handler.removeCallbacks(stallCheck)
         val ch = channel
@@ -359,11 +373,18 @@ class PlayerActivity : ComponentActivity() {
             }
         }
         PlayerQueue.fromStart = false
-        val item = PlayerFactory.item(ch.url, forceHls)
-        if (resumeAt > 0) player.setMediaItem(item.build(), resumeAt) else player.setMediaItem(item.build())
-        resumeAt = 0
-        player.prepare()
+        if (!reuse) {
+            val item = PlayerFactory.item(ch.url, forceHls)
+            if (resumeAt > 0) player.setMediaItem(item.build(), resumeAt) else player.setMediaItem(item.build())
+            resumeAt = 0
+            player.prepare()
+        }
         player.playWhenReady = true
+        if (borrowed) {
+            LivePlayer.url = ch.url
+            LivePlayer.hls = forceHls
+            LivePlayer.channel = ch
+        }
         showOverlay()
         if (!PlayerQueue.catchup) Store.addRecent(PlayerQueue.playlistId, ch.url)
         epg = emptyList()
@@ -663,6 +684,7 @@ class PlayerActivity : ComponentActivity() {
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         inPip = isInPictureInPictureMode
+        if (borrowed) LivePlayer.inPip = isInPictureInPictureMode
         if (inPip) {
             overlay = false
             showList = false
@@ -672,7 +694,8 @@ class PlayerActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         saveProgress()
-        if (::player.isInitialized) player.pause()
+        // Going back to the preview: leave the shared player playing.
+        if (::player.isInitialized && !(borrowed && isFinishing)) player.pause()
     }
 
     override fun onStart() {
@@ -682,7 +705,15 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
-        if (::player.isInitialized) player.release()
+        if (::player.isInitialized) {
+            player.removeListener(listener)
+            if (borrowed) {
+                playerView.player = null
+                LivePlayer.setFullQuality(false)
+            } else {
+                player.release()
+            }
+        }
         super.onDestroy()
     }
 

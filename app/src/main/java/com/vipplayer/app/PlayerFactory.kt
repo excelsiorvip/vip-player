@@ -70,3 +70,55 @@ object PlayerFactory {
         return b
     }
 }
+
+/**
+ * The live preview's player, shared with the full screen player so that going
+ * full screen (and back) keeps the same stream playing with no reload.
+ */
+@OptIn(UnstableApi::class)
+object LivePlayer {
+    var player: ExoPlayer? = null
+        private set
+    var url: String? = null
+    var hls = false
+    var channel: com.vipplayer.app.data.Channel? = null
+
+    /** True while the full screen player is using it. */
+    var inFullscreen = false
+
+    /** The full screen player is in picture-in-picture with it. */
+    var inPip = false
+
+    fun obtain(ctx: Context): ExoPlayer =
+        player ?: PlayerFactory.create(ctx.applicationContext, small = true).also { player = it }
+
+    /** The shared player, if it is already playing [url] for the preview. */
+    fun borrow(url: String): ExoPlayer? {
+        val p = player ?: return null
+        if (!inFullscreen || this.url != url) return null
+        if (p.playbackState == androidx.media3.common.Player.STATE_IDLE || p.playbackState == androidx.media3.common.Player.STATE_ENDED) return null
+        return p
+    }
+
+    /** Full screen: best quality. Preview: capped at 720p. */
+    fun setFullQuality(full: Boolean) {
+        val p = player ?: return
+        val b = p.trackSelectionParameters.buildUpon()
+        if (full) {
+            b.clearVideoSizeConstraints().setForceHighestSupportedBitrate(true)
+            b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, Store.subtitleLanguage.isEmpty())
+        } else {
+            b.setMaxVideoSize(1280, 720).setForceHighestSupportedBitrate(false)
+            b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+        }
+        p.trackSelectionParameters = b.build()
+    }
+
+    fun release() {
+        player?.release()
+        player = null
+        url = null
+        channel = null
+        inFullscreen = false
+    }
+}
