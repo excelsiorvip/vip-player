@@ -1,0 +1,103 @@
+package com.vipplayer.app.ui
+
+import android.widget.Toast
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import com.vipplayer.app.Updater
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+/** Checks once per app start; shows "Update available" when GitHub has a newer build. */
+@Composable
+fun UpdateCheck() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var update by remember { mutableStateOf<Updater.Update?>(null) }
+    var downloading by remember { mutableStateOf(false) }
+    var progress by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) { update = Updater.check() }
+    val u = update ?: return
+
+    fun start() {
+        if (downloading) return
+        if (!Updater.canInstall(ctx)) {
+            Toast.makeText(ctx, "Allow VIP Player to install updates, then press Update again", Toast.LENGTH_LONG).show()
+            Updater.openInstallPermission(ctx)
+            return
+        }
+        downloading = true
+        scope.launch {
+            try {
+                val file = Updater.download(ctx, u) { progress = it }
+                Updater.install(ctx, file)
+                update = null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Toast.makeText(ctx, "Update failed: ${e.message}", Toast.LENGTH_LONG).show()
+            } finally {
+                downloading = false
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!downloading) update = null },
+        properties = DialogProperties(dismissOnClickOutside = !downloading),
+        containerColor = VipColors.Surface,
+        confirmButton = {},
+        title = { Text("Update available", fontWeight = FontWeight.Bold) },
+        text = {
+            val focus = remember { FocusRequester() }
+            AutoFocus(focus)
+            Column {
+                Text("Version ${u.versionName} is ready. The app downloads it and opens the installer.")
+                Spacer(Modifier.height(16.dp))
+                if (downloading) {
+                    if (progress >= 0f) {
+                        LinearProgressIndicator(progress = { progress }, color = VipColors.Accent, modifier = Modifier.fillMaxWidth())
+                    } else {
+                        LinearProgressIndicator(color = VipColors.Accent, modifier = Modifier.fillMaxWidth())
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text("Downloading…", color = VipColors.TextDim)
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FocusBox(
+                            onClick = { start() },
+                            focusRequester = focus,
+                            background = VipColors.SurfaceHigh,
+                            padding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                        ) { Text("Update now", fontWeight = FontWeight.Bold) }
+                        FocusBox(
+                            onClick = { update = null },
+                            padding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                        ) { Text("Later") }
+                    }
+                }
+            }
+        },
+    )
+}

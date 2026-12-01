@@ -36,6 +36,9 @@ jobs:
           ./gradlew --no-daemon assembleRelease
           mkdir -p out
           cp app/build/outputs/apk/release/app-release.apk out/VIP-Player.apk
+          CODE=$((100 + GITHUB_RUN_NUMBER))
+          printf '{"versionCode": %d, "versionName": "0.3.%d", "apk": "https://github.com/%s/releases/download/latest/VIP-Player.apk"}\n' "$CODE" "$GITHUB_RUN_NUMBER" "$GITHUB_REPOSITORY" > out/version.json
+          cat out/version.json
           ls -la out
 
       - uses: actions/upload-artifact@v4
@@ -48,5 +51,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest out/VIP-Player.apk --title "VIP Player (latest build)" \
+          gh release create latest out/VIP-Player.apk out/version.json --title "VIP Player (latest build)" \
             --notes "Built from ${GITHUB_SHA::7}. One APK for every Android device (phones, tablets, Android TV, TV boxes, emulators of any CPU type), Android 5.0 and newer."

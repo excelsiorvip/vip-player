@@ -20,6 +20,7 @@ import com.vipplayer.app.ui.DashboardScreen
 import com.vipplayer.app.ui.HomeScreen
 import com.vipplayer.app.ui.SeriesScreen
 import com.vipplayer.app.ui.TvScrolling
+import com.vipplayer.app.ui.UpdateCheck
 import com.vipplayer.app.ui.VipColors
 import com.vipplayer.app.ui.VipTheme
 
@@ -59,6 +60,7 @@ private fun AppRoot() {
     BackHandler(enabled = stack.size > 1) { nav.pop() }
     Surface(Modifier.fillMaxSize(), color = VipColors.Bg) {
         val top = stack[stack.lastIndex]
+        UpdateCheck()
         holder.SaveableStateProvider(stack.size) {
             when (top) {
                 Route.Home -> HomeScreen(nav)
