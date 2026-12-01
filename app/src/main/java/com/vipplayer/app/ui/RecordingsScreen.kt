@@ -90,11 +90,11 @@ fun RecordingsScreen(playlist: Playlist, nav: Nav) {
                                     Text(
                                         "${r.channel.name}  ·  ${SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(Date(r.start))} ${hm(r.start)} - ${hm(r.end)}",
                                         fontSize = 12.sp,
-                                        color = if (it) Color.White else VipColors.TextDim,
+                                        color = if (it) VipColors.OnAccent else VipColors.TextDim,
                                         maxLines = 1,
                                     )
                                     if (r.error.isNotEmpty() && r.status != RecStatus.STOPPED) {
-                                        Text(r.error, fontSize = 12.sp, color = if (it) Color.White else VipColors.Accent, maxLines = 2)
+                                        Text(r.error, fontSize = 12.sp, color = if (it) VipColors.OnAccent else VipColors.Accent, maxLines = 2)
                                     }
                                 }
                                 Spacer(Modifier.width(12.dp))

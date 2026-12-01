@@ -19,9 +19,19 @@ class VipPalette(
     val surface: Color,
     val surfaceHigh: Color,
     val accent: Color,
+    /** Text and icons on the accent colour (focused items). */
+    val onAccent: Color = Color.White,
+    /** Second accent colour, for gradients on focused items and tiles. */
+    val accent2: Color = accent,
 )
 
 val Palettes = listOf(
+    VipPalette(
+        "gold", "Black & gold",
+        listOf(Color(0xFF000000), Color(0xFF0C0A06), Color(0xFF2B2310)),
+        Color(0xFF14120D), Color(0xFF221E15),
+        accent = Color(0xFFD4AF37), onAccent = Color(0xFF0A0A0A), accent2 = Color(0xFFF3DC8A),
+    ),
     VipPalette("purple", "Purple night", listOf(Color(0xFF170B2B), Color(0xFF23103A), Color(0xFF341033)), Color(0xFF1D1030), Color(0xFF2A1A40), Color(0xFFFF6A3D)),
     VipPalette("ocean", "Ocean blue", listOf(Color(0xFF07142B), Color(0xFF0B2140), Color(0xFF0B2F4A)), Color(0xFF0E1D33), Color(0xFF172A45), Color(0xFF3DA5FF)),
     VipPalette("emerald", "Emerald", listOf(Color(0xFF061A14), Color(0xFF0A2A20), Color(0xFF0F3326)), Color(0xFF0D221B), Color(0xFF163328), Color(0xFF2ECC71)),
@@ -36,6 +46,9 @@ object VipColors {
     fun load() {
         palette = Palettes.firstOrNull { it.id == Store.theme } ?: Palettes[0]
     }
+
+    val OnAccent: Color get() = palette.onAccent
+    val Accent2: Color get() = palette.accent2
 
     fun set(id: String) {
         Store.theme = id

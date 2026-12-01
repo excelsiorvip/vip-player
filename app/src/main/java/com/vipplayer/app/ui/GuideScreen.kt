@@ -245,7 +245,7 @@ private fun GuideRows(
                     modifier = Modifier.width(CHANNEL_W).fillMaxHeight(),
                 ) {
                     Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("${i + 1}", fontSize = 12.sp, color = if (it) Color.White else VipColors.TextDim, modifier = Modifier.width(32.dp))
+                        Text("${i + 1}", fontSize = 12.sp, color = if (it) VipColors.OnAccent else VipColors.TextDim, modifier = Modifier.width(32.dp))
                         Logo(ch.logo, ch.name, 34.dp)
                         Spacer(Modifier.width(8.dp))
                         Text(ch.name, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -320,17 +320,17 @@ private fun Block(
     ) { focused ->
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (archive) Icon(Icons.Filled.History, "Catch-up", Modifier.size(13.dp).padding(end = 3.dp), tint = if (focused) Color.White else VipColors.Accent)
-                if (marked) Icon(Icons.Filled.NotificationsActive, null, Modifier.size(13.dp).padding(end = 3.dp), tint = if (focused) Color.White else VipColors.Accent)
+                if (archive) Icon(Icons.Filled.History, "Catch-up", Modifier.size(13.dp).padding(end = 3.dp), tint = if (focused) VipColors.OnAccent else VipColors.Accent)
+                if (marked) Icon(Icons.Filled.NotificationsActive, null, Modifier.size(13.dp).padding(end = 3.dp), tint = if (focused) VipColors.OnAccent else VipColors.Accent)
                 Text(
                     title,
                     fontSize = 13.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    color = if (focused) Color.White else if (past) VipColors.TextDim else VipColors.Text,
+                    color = if (focused) VipColors.OnAccent else if (past) VipColors.TextDim else VipColors.Text,
                 )
             }
-            if (time.isNotEmpty()) Text(time, fontSize = 11.sp, color = if (focused) Color.White else VipColors.TextDim, maxLines = 1)
+            if (time.isNotEmpty()) Text(time, fontSize = 11.sp, color = if (focused) VipColors.OnAccent else VipColors.TextDim, maxLines = 1)
         }
     }
 }

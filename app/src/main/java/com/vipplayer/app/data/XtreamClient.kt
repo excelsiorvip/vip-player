@@ -61,6 +61,24 @@ class XtreamClient(server: String, private val username: String, private val pas
         }
     }
 
+    /** Subscription details from the provider (user_info and server_info), as readable pairs. */
+    fun accountInfo(): AccountInfo {
+        val j = JSONTokener(getText(emptyMap())).nextValue() as? JSONObject ?: throw IOException("Unexpected answer from the server")
+        val u = j.optJSONObject("user_info") ?: JSONObject()
+        val sv = j.optJSONObject("server_info") ?: JSONObject()
+        fun s(o: JSONObject, k: String) = o.optString(k).takeIf { it.isNotEmpty() && it != "null" } ?: ""
+        return AccountInfo(
+            username = s(u, "username"),
+            status = s(u, "status"),
+            expires = s(u, "exp_date").toLongOrNull()?.let { it * 1000 },
+            created = s(u, "created_at").toLongOrNull()?.let { it * 1000 },
+            trial = s(u, "is_trial") == "1",
+            activeConnections = s(u, "active_cons"),
+            maxConnections = s(u, "max_connections"),
+            timezone = s(sv, "timezone"),
+        )
+    }
+
     /** Throws an IOException with a readable message when the login is wrong. */
     fun login() {
         var isObject = false

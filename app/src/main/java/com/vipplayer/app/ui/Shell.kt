@@ -130,7 +130,7 @@ private fun RailIcon(icon: ImageVector, label: String, selected: Boolean, onClic
         shape = RoundedCornerShape(12.dp),
         padding = PaddingValues(8.dp),
     ) {
-        Icon(icon, label, modifier = Modifier.size(22.dp), tint = if (selected || it) Color.White else VipColors.TextDim)
+        Icon(icon, label, modifier = Modifier.size(22.dp), tint = if (it) VipColors.OnAccent else if (selected) Color.White else VipColors.TextDim)
     }
 }
 

@@ -410,7 +410,7 @@ private fun CategoryColumn(
                             Spacer(Modifier.width(6.dp))
                         }
                         Text(label, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        Text("$n", fontSize = 12.sp, color = if (focused) Color.White else VipColors.TextDim)
+                        Text("$n", fontSize = 12.sp, color = if (focused) VipColors.OnAccent else VipColors.TextDim)
                     }
                 }
             }
@@ -445,16 +445,16 @@ private fun ChannelColumn(
                             Text(
                                 "${i + 1}",
                                 fontSize = 12.sp,
-                                color = if (focused) Color.White else VipColors.TextDim,
+                                color = if (focused) VipColors.OnAccent else VipColors.TextDim,
                                 modifier = Modifier.width(28.dp),
                             )
                             Logo(ch.logo, ch.name, 26.dp)
                             Spacer(Modifier.width(8.dp))
                             Text(ch.name, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                            if (ch.url in favs) Icon(Icons.Filled.Favorite, null, Modifier.size(14.dp), tint = if (focused) Color.White else VipColors.Accent)
+                            if (ch.url in favs) Icon(Icons.Filled.Favorite, null, Modifier.size(14.dp), tint = if (focused) VipColors.OnAccent else VipColors.Accent)
                             if (isPlaying) {
                                 Spacer(Modifier.width(6.dp))
-                                Icon(Icons.Filled.PlayArrow, "Playing", Modifier.size(18.dp), tint = if (focused) Color.White else VipColors.Accent)
+                                Icon(Icons.Filled.PlayArrow, "Playing", Modifier.size(18.dp), tint = if (focused) VipColors.OnAccent else VipColors.Accent)
                             }
                         }
                     }

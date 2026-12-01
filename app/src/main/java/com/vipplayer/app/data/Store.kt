@@ -382,7 +382,7 @@ object Store {
 
     /** Colour theme name, see ui/Theme.kt. */
     var theme: String
-        get() = prefs.getString("theme", "purple") ?: "purple"
+        get() = prefs.getString("theme", "gold") ?: "gold"
         set(v) = prefs.edit().putString("theme", v).apply()
 
     /**

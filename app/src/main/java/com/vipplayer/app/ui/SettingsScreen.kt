@@ -107,14 +107,14 @@ private fun SettingTile(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Icon(icon, null, Modifier.size(34.dp), tint = if (focused) Color.White else VipColors.Accent)
+            Icon(icon, null, Modifier.size(34.dp), tint = if (focused) VipColors.OnAccent else VipColors.Accent)
             Spacer(Modifier.height(8.dp))
             Text(label, fontWeight = FontWeight.Bold, fontSize = 14.sp, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(2.dp))
             Text(
                 subtitle,
                 fontSize = 11.sp,
-                color = if (focused) Color.White else VipColors.TextDim,
+                color = if (focused) VipColors.OnAccent else VipColors.TextDim,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -303,7 +303,7 @@ private fun settingRows(
         },
         Triple(Icons.Filled.OpenInNew, "Video player", PlayerLauncher.choices.firstOrNull { it.first == Store.externalPlayer }?.second ?: "VIP Player") to { setPicker("player") },
         Triple(Icons.Filled.VpnKey, "TMDB key (actor photos)", if (Store.tmdbKey.isNotBlank()) "Your own key" else if (com.vipplayer.app.BuildConfig.TMDB_KEY.isNotEmpty()) "Built in. Optional: use your own key" else "Not set") to { setPicker("tmdb") },
-        Triple(Icons.Filled.ColorLens, "Theme", Palettes.firstOrNull { it.id == Store.theme }?.label ?: "Purple night") to { setPicker("theme") },
+        Triple(Icons.Filled.ColorLens, "Theme", Palettes.firstOrNull { it.id == Store.theme }?.label ?: "Black & gold") to { setPicker("theme") },
         Triple(Icons.Filled.PowerSettingsNew, "Open on device start", if (Store.startOnBoot) "On" else "Off") to {
             Store.startOnBoot = !Store.startOnBoot
             afterBootToggle()

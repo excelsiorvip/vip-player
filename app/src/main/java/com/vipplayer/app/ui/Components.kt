@@ -41,6 +41,7 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.key.Key
@@ -91,11 +92,16 @@ fun FocusBox(
         selected -> VipColors.AccentSoft
         else -> background
     }
+    val focusBrush = if (focused && VipColors.Accent2 != VipColors.Accent) {
+        Brush.horizontalGradient(listOf(VipColors.Accent, VipColors.Accent2))
+    } else {
+        null
+    }
     var m = modifier
     if (focusRequester != null) m = m.focusRequester(focusRequester)
     Box(
         m.clip(shape)
-            .background(bg)
+            .then(if (focusBrush != null) Modifier.background(focusBrush) else Modifier.background(bg))
             .onPreviewKeyEvent { e ->
                 if (onLongClick != null && e.type == KeyEventType.KeyUp && e.key == Key.Menu) {
                     onLongClick()
@@ -119,7 +125,7 @@ fun FocusBox(
             .padding(padding),
     ) {
         val boxScope = this
-        CompositionLocalProvider(LocalContentColor provides if (focused) Color.White else VipColors.Text) {
+        CompositionLocalProvider(LocalContentColor provides if (focused) VipColors.OnAccent else VipColors.Text) {
             boxScope.content(focused)
         }
     }

@@ -175,3 +175,15 @@ data class SeriesDetails(val info: MediaInfo, val seasons: List<Season>)
 
 /** The numeric id at the end of an Xtream stream URL (".../123.ts" -> "123"). */
 fun streamIdOf(url: String): String = url.substringAfterLast('/').substringBefore('.')
+
+/** Xtream subscription details. Times are epoch milliseconds; null = unlimited or unknown. */
+data class AccountInfo(
+    val username: String,
+    val status: String,
+    val expires: Long?,
+    val created: Long?,
+    val trial: Boolean,
+    val activeConnections: String,
+    val maxConnections: String,
+    val timezone: String,
+)
