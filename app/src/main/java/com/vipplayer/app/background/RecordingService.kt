@@ -55,7 +55,7 @@ class RecordingService : Service() {
         when (intent?.action) {
             ACTION_START -> {
                 goForeground()
-                if (id != null && id !in jobs) start(id)
+                if (id != null && !jobs.containsKey(id)) start(id)
             }
             ACTION_STOP -> if (id != null) {
                 jobs[id]?.cancel()
