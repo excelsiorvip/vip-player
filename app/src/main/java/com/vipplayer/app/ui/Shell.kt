@@ -86,12 +86,12 @@ fun Shell(
 ) {
     Row(Modifier.fillMaxSize().background(VipGradient)) {
         Column(
-            Modifier.width(68.dp).fillMaxHeight().padding(vertical = 10.dp).verticalScroll(rememberScrollState()),
+            Modifier.width(56.dp).fillMaxHeight().padding(vertical = 8.dp).verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Icon(Icons.Filled.PlayCircle, null, tint = VipColors.Accent, modifier = Modifier.size(34.dp))
-            Spacer(Modifier.height(10.dp))
+            Icon(Icons.Filled.PlayCircle, null, tint = VipColors.Accent, modifier = Modifier.size(28.dp))
+            Spacer(Modifier.height(6.dp))
             RailIcon(Icons.Filled.Search, "Search", tab == ShellTab.SEARCH) {
                 if (tab != ShellTab.SEARCH) nav.push(Route.Search(playlist))
             }
@@ -112,16 +112,16 @@ fun Shell(
                 if (tab != ShellTab.RECORDINGS) nav.replace(Route.Recordings(playlist))
             }
             if (onRefresh != null) RailIcon(Icons.Filled.Refresh, "Update list", false, onRefresh)
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(10.dp))
             RailIcon(Icons.Filled.AccountCircle, "Playlists", false) { nav.popTo { it is Route.Home } }
             RailIcon(Icons.Filled.Settings, "Settings", false) { nav.push(Route.Settings) }
         }
         Column(Modifier.weight(1f).fillMaxHeight()) {
             Row(
-                Modifier.fillMaxWidth().padding(start = 6.dp, end = 22.dp, top = 12.dp, bottom = 8.dp),
+                Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(title, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1)
+                Text(title, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1)
                 Clock()
             }
             Box(Modifier.weight(1f).fillMaxWidth()) { content() }
@@ -134,10 +134,10 @@ private fun RailIcon(icon: ImageVector, label: String, selected: Boolean, onClic
     FocusBox(
         onClick = onClick,
         selected = selected,
-        shape = RoundedCornerShape(14.dp),
-        padding = PaddingValues(10.dp),
+        shape = RoundedCornerShape(12.dp),
+        padding = PaddingValues(8.dp),
     ) {
-        Icon(icon, label, modifier = Modifier.size(24.dp), tint = if (selected || it) Color.White else VipColors.TextDim)
+        Icon(icon, label, modifier = Modifier.size(22.dp), tint = if (selected || it) Color.White else VipColors.TextDim)
     }
 }
 
@@ -157,9 +157,9 @@ private fun Clock() {
             value = read()
         }
     }
-    Text(value.first, fontSize = 16.sp, color = VipColors.Text)
+    Text(value.first, fontSize = 14.sp, color = VipColors.Text)
     Spacer(Modifier.width(12.dp))
-    Text(value.second, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+    Text(value.second, fontSize = 18.sp, fontWeight = FontWeight.Bold)
 }
 
 /** Rounded translucent column on the purple background. */

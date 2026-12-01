@@ -5,6 +5,21 @@ import android.graphics.Color as AndroidColor
 import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -211,12 +226,12 @@ fun LiveScreen(playlist: Playlist, nav: Nav) {
             d == null -> Loading()
             else -> {
                 val channels = rememberChannels(d, category, chQuery, favs, recent, excluded, locked)
-                Row(Modifier.fillMaxSize().padding(end = 16.dp, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxSize().padding(end = 12.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     CategoryColumn(
                         d, category, catQuery, { catQuery = it }, favs, recent, hidden, locked, excluded,
                         onPick = ::pick,
                         onLongPick = { if (!it.startsWith("\u0000")) menuFor = it },
-                        modifier = Modifier.width(250.dp).fillMaxHeight(),
+                        modifier = Modifier.weight(0.23f).fillMaxHeight(),
                     )
                     ChannelColumn(
                         channels, category, chQuery, { chQuery = it }, playing, favs,
@@ -230,7 +245,7 @@ fun LiveScreen(playlist: Playlist, nav: Nav) {
                             }
                         },
                         onLong = ::toggleFav,
-                        modifier = Modifier.width(320.dp).fillMaxHeight(),
+                        modifier = Modifier.weight(0.29f).fillMaxHeight(),
                     )
                     PreviewColumn(
                         player, playing, previewBuffering, previewError, epg, playing?.url in favs,
@@ -241,7 +256,7 @@ fun LiveScreen(playlist: Playlist, nav: Nav) {
                             player.stop()
                             MultiScreenActivity.start(ctx, playlist.id, channels, playing)
                         },
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        modifier = Modifier.weight(0.48f).fillMaxHeight(),
                     )
                 }
             }
@@ -371,7 +386,7 @@ private fun CategoryColumn(
                             Icon(Icons.Filled.Lock, "Locked", Modifier.size(15.dp))
                             Spacer(Modifier.width(6.dp))
                         }
-                        Text(label, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Text(label, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                         Text("$n", fontSize = 12.sp, color = if (focused) Color.White else VipColors.TextDim)
                     }
                 }
@@ -408,11 +423,11 @@ private fun ChannelColumn(
                                 "${i + 1}",
                                 fontSize = 12.sp,
                                 color = if (focused) Color.White else VipColors.TextDim,
-                                modifier = Modifier.width(34.dp),
+                                modifier = Modifier.width(28.dp),
                             )
-                            Logo(ch.logo, ch.name, 30.dp)
-                            Spacer(Modifier.width(10.dp))
-                            Text(ch.name, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            Logo(ch.logo, ch.name, 26.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(ch.name, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                             if (ch.url in favs) Icon(Icons.Filled.Favorite, null, Modifier.size(14.dp), tint = if (focused) Color.White else VipColors.Accent)
                             if (isPlaying) {
                                 Spacer(Modifier.width(6.dp))
@@ -440,19 +455,57 @@ private fun Row50(
         selected = selected,
         focusRequester = focus,
         shape = RoundedCornerShape(8.dp),
-        padding = PaddingValues(horizontal = 10.dp),
-        modifier = Modifier.fillMaxWidth().height(44.dp).padding(vertical = 1.dp),
+        padding = PaddingValues(horizontal = 8.dp),
+        modifier = Modifier.fillMaxWidth().height(38.dp).padding(vertical = 1.dp),
     ) { focused ->
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) { content(focused) }
     }
 }
 
+/** Slim search field that works with touch and with the remote. */
 @Composable
 private fun SearchBox(value: String, onChange: (String) -> Unit, label: String) {
-    TvTextField(
-        value, onChange, label,
-        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-        leadingIcon = { Icon(Icons.Filled.Search, null) },
+    var focused by remember { mutableStateOf(false) }
+    val fm = LocalFocusManager.current
+    BasicTextField(
+        value = value,
+        onValueChange = onChange,
+        singleLine = true,
+        textStyle = TextStyle(color = VipColors.Text, fontSize = 13.sp),
+        cursorBrush = SolidColor(VipColors.Accent),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false),
+        keyboardActions = KeyboardActions(onSearch = { fm.moveFocus(FocusDirection.Down) }),
+        modifier = Modifier.fillMaxWidth().padding(6.dp).height(34.dp)
+            .onFocusChanged { focused = it.isFocused }
+            .onPreviewKeyEvent { e ->
+                if (e.type != KeyEventType.KeyDown) {
+                    false
+                } else {
+                    when (e.key) {
+                        Key.DirectionDown -> fm.moveFocus(FocusDirection.Down)
+                        Key.DirectionUp -> fm.moveFocus(FocusDirection.Up)
+                        Key.DirectionLeft -> fm.moveFocus(FocusDirection.Left)
+                        Key.DirectionRight -> fm.moveFocus(FocusDirection.Right)
+                        else -> false
+                    }
+                }
+            },
+        decorationBox = { inner ->
+            Row(
+                Modifier.fillMaxSize()
+                    .background(if (focused) VipColors.AccentSoft else Color(0x1FFFFFFF), RoundedCornerShape(8.dp))
+                    .border(1.dp, if (focused) VipColors.Accent else Color.Transparent, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Filled.Search, null, Modifier.size(16.dp), tint = VipColors.TextDim)
+                Spacer(Modifier.width(6.dp))
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (value.isEmpty()) Text(label, fontSize = 13.sp, color = VipColors.TextDim, maxLines = 1)
+                    inner()
+                }
+            }
+        },
     )
 }
 
@@ -502,7 +555,7 @@ private fun PreviewColumn(
         if (playing != null) {
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(playing.name, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(playing.name, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 Spacer(Modifier.width(8.dp))
                 Icon(if (isFav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, null, tint = if (isFav) VipColors.Accent else Color.White)
             }
@@ -520,13 +573,14 @@ private fun PreviewColumn(
             }
         }
         Spacer(Modifier.weight(1f))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             PillButton(Icons.Filled.CalendarViewWeek, "EPG", onGuide)
             if (playing != null) {
                 PillButton(if (isFav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, if (isFav) "Remove favorite" else "Add to Favorite", onFav)
-                PillButton(Icons.Filled.Fullscreen, "Full screen", onFullScreen)
             }
-            PillButton(Icons.Filled.GridView, "Multi-screen", onMulti)
+            Spacer(Modifier.weight(1f))
+            if (playing != null) IconPill(Icons.Filled.Fullscreen, "Full screen", onFullScreen)
+            IconPill(Icons.Filled.GridView, "Multi-screen", onMulti)
         }
     }
 }
@@ -544,6 +598,13 @@ fun PillButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: Str
             Spacer(Modifier.width(6.dp))
             Icon(icon, null, Modifier.size(16.dp))
         }
+    }
+}
+
+@Composable
+private fun IconPill(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    FocusBox(onClick = onClick, background = PanelColor, shape = RoundedCornerShape(10.dp), padding = PaddingValues(8.dp)) {
+        Icon(icon, label, Modifier.size(18.dp))
     }
 }
 
