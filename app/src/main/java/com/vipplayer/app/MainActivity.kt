@@ -95,7 +95,7 @@ private fun AppRoot() {
         )
     }
     BackHandler(enabled = stack.size > 1) { nav.pop() }
-    Surface(Modifier.fillMaxSize().background(com.vipplayer.app.ui.VipGradient), color = androidx.compose.ui.graphics.Color.Transparent) {
+    Surface(Modifier.fillMaxSize().background(com.vipplayer.app.ui.VipGradient), color = androidx.compose.ui.graphics.Color.Transparent, contentColor = VipColors.Text) {
         val top = stack[stack.lastIndex]
         val wide = LocalConfiguration.current.screenWidthDp >= 600
         UpdateCheck()

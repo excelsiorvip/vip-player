@@ -128,8 +128,16 @@ fun MovieScreen(playlist: Playlist, movie: Channel) {
             model = info.backdrop,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            alpha = 0.22f,
+            alpha = 0.35f,
             modifier = Modifier.fillMaxSize(),
+        )
+        // Dark scrim so the text stays readable on bright pictures.
+        androidx.compose.foundation.layout.Box(
+            Modifier.fillMaxSize().background(
+                androidx.compose.ui.graphics.Brush.horizontalGradient(
+                    listOf(androidx.compose.ui.graphics.Color(0xE6000000), androidx.compose.ui.graphics.Color(0x99000000)),
+                ),
+            ),
         )
     }
     if (wide) {
