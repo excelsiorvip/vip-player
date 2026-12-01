@@ -124,4 +124,10 @@ class CoreLogicTest {
         val found = matchCredits(items, listOf(Credit("The Matrix", "The Matrix", "1999"), Credit("Speed", "Speed", "1994")))
         assertEquals(listOf("u1", "u3"), found.map { it.url })
     }
+
+    @Test
+    fun sportsCategories() {
+        for (g in listOf("AR| beIN SPORTS", "SSC Sports", "ESPN HD", "UK | Sky Sports", "DAZN", "FR - Ligue 1")) assertTrue(g, isSportsCategory(g))
+        for (g in listOf("News", "Kids", "Documentary", "FR | Cinema", "Beinvenue")) assertFalse(g, isSportsCategory(g))
+    }
 }

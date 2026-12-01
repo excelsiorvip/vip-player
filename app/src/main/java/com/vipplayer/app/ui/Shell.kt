@@ -19,17 +19,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material.icons.filled.CalendarViewWeek
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.LiveTv
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.PlayCircle
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.VideoLibrary
-import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.CalendarViewWeek
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.LiveTv
+import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -83,31 +83,31 @@ fun Shell(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Icon(Icons.Filled.PlayCircle, null, tint = VipColors.Accent, modifier = Modifier.size(28.dp))
+            Icon(Icons.Outlined.PlayCircle, null, tint = VipColors.Accent, modifier = Modifier.size(28.dp))
             Spacer(Modifier.height(6.dp))
-            RailIcon(Icons.Filled.Search, "Search", tab == ShellTab.SEARCH) {
+            RailIcon(Icons.Outlined.Search, "Search", tab == ShellTab.SEARCH) {
                 if (tab != ShellTab.SEARCH) nav.push(Route.Search(playlist))
             }
-            RailIcon(Icons.Filled.Home, "Home", false) { nav.popTo { it is Route.Dashboard } }
-            RailIcon(Icons.Filled.LiveTv, "Live TV", tab == ShellTab.LIVE) {
+            RailIcon(Icons.Outlined.Home, "Home", false) { nav.popTo { it is Route.Dashboard } }
+            RailIcon(Icons.Outlined.LiveTv, "Live TV", tab == ShellTab.LIVE) {
                 if (tab != ShellTab.LIVE) nav.replace(Route.Browse(playlist, Section.LIVE))
             }
-            RailIcon(Icons.Filled.Movie, "Movies", tab == ShellTab.MOVIES) {
+            RailIcon(Icons.Outlined.Movie, "Movies", tab == ShellTab.MOVIES) {
                 if (tab != ShellTab.MOVIES) nav.replace(Route.Browse(playlist, Section.MOVIES))
             }
-            RailIcon(Icons.Filled.VideoLibrary, "Series", tab == ShellTab.SERIES) {
+            RailIcon(Icons.Outlined.VideoLibrary, "Series", tab == ShellTab.SERIES) {
                 if (tab != ShellTab.SERIES) nav.replace(Route.Browse(playlist, Section.SERIES))
             }
-            RailIcon(Icons.Filled.CalendarViewWeek, "TV guide", tab == ShellTab.GUIDE) {
+            RailIcon(Icons.Outlined.CalendarViewWeek, "TV guide", tab == ShellTab.GUIDE) {
                 if (tab != ShellTab.GUIDE) nav.replace(Route.Guide(playlist, null))
             }
-            RailIcon(Icons.Filled.Videocam, "Recordings", tab == ShellTab.RECORDINGS) {
+            RailIcon(Icons.Outlined.Videocam, "Recordings", tab == ShellTab.RECORDINGS) {
                 if (tab != ShellTab.RECORDINGS) nav.replace(Route.Recordings(playlist))
             }
-            if (onRefresh != null) RailIcon(Icons.Filled.Refresh, "Update list", false, onRefresh)
+            if (onRefresh != null) RailIcon(Icons.Outlined.Refresh, "Update list", false, onRefresh)
             Spacer(Modifier.height(10.dp))
-            RailIcon(Icons.Filled.AccountCircle, "Playlists", false) { nav.popTo { it is Route.Home } }
-            RailIcon(Icons.Filled.Settings, "Settings", false) { nav.push(Route.Settings) }
+            RailIcon(Icons.Outlined.AccountCircle, "Playlists", false) { nav.popTo { it is Route.Home } }
+            RailIcon(Icons.Outlined.Settings, "Settings", false) { nav.push(Route.Settings) }
         }
         Column(Modifier.weight(1f).fillMaxHeight()) {
             Row(

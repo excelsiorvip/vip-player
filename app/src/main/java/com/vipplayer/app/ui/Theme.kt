@@ -28,9 +28,9 @@ class VipPalette(
 val Palettes = listOf(
     VipPalette(
         "gold", "Black & gold",
-        listOf(Color(0xFF000000), Color(0xFF0C0A06), Color(0xFF2B2310)),
-        Color(0xFF14120D), Color(0xFF221E15),
-        accent = Color(0xFFD4AF37), onAccent = Color(0xFF0A0A0A), accent2 = Color(0xFFF3DC8A),
+        listOf(Color(0xFF000000), Color(0xFF07070A), Color(0xFF1C170B)),
+        Color(0xFF111114), Color(0xFF1C1B1F),
+        accent = Color(0xFFD9B44A), onAccent = Color(0xFF0A0A0A), accent2 = Color(0xFFF7E7A1),
     ),
     VipPalette("purple", "Purple night", listOf(Color(0xFF170B2B), Color(0xFF23103A), Color(0xFF341033)), Color(0xFF1D1030), Color(0xFF2A1A40), Color(0xFFFF6A3D)),
     VipPalette("ocean", "Ocean blue", listOf(Color(0xFF07142B), Color(0xFF0B2140), Color(0xFF0B2F4A)), Color(0xFF0E1D33), Color(0xFF172A45), Color(0xFF3DA5FF)),
@@ -89,3 +89,9 @@ fun VipTheme(content: @Composable () -> Unit) {
         content = content,
     )
 }
+
+/** Metallic gold, for borders, logo and focused tiles. */
+val MetalGold = listOf(Color(0xFF8C6A1F), Color(0xFFD9B44A), Color(0xFFF7E7A1), Color(0xFFD9B44A), Color(0xFF8C6A1F))
+
+/** Dark glass for tiles and panels on black. */
+val GlassFill = listOf(Color(0x33FFFFFF), Color(0x0DFFFFFF))

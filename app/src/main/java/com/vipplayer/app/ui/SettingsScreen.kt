@@ -9,14 +9,14 @@ import androidx.compose.ui.text.style.TextOverflow
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material.icons.filled.Backup
-import androidx.compose.material.icons.filled.ColorLens
-import androidx.compose.material.icons.filled.FormatSize
-import androidx.compose.material.icons.filled.OpenInNew
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.PowerSettingsNew
-import androidx.compose.material.icons.filled.Restore
-import androidx.compose.material.icons.filled.VpnKey
+import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.ColorLens
+import androidx.compose.material.icons.outlined.FormatSize
+import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.PowerSettingsNew
+import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material.icons.outlined.VpnKey
 import com.vipplayer.app.PlayerLauncher
 
 import android.widget.Toast
@@ -33,14 +33,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Autorenew
-import androidx.compose.material.icons.filled.CleaningServices
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.RecordVoiceOver
-import androidx.compose.material.icons.filled.Subtitles
-import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.outlined.Autorenew
+import androidx.compose.material.icons.outlined.CleaningServices
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.RecordVoiceOver
+import androidx.compose.material.icons.outlined.Subtitles
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -72,17 +72,17 @@ private class SettingGroup(val label: String, val icon: ImageVector, val titles:
 
 /** How the settings are grouped into tiles (titles match [settingRows]). */
 private val settingGroups = listOf(
-    SettingGroup("Playlists", Icons.Filled.Autorenew, listOf("Automatic playlist update", "Update all playlists now")),
-    SettingGroup("Languages", Icons.Filled.RecordVoiceOver, listOf("Preferred audio language", "Subtitles")),
-    SettingGroup("Subtitle style", Icons.Filled.FormatSize, listOf("Subtitle size", "Subtitle colour", "Subtitle background")),
-    SettingGroup("Video player", Icons.Filled.OpenInNew, listOf("Video player")),
-    SettingGroup("Parental control", Icons.Filled.Lock, listOf("Parental PIN", "Show hidden categories")),
-    SettingGroup("Theme", Icons.Filled.ColorLens, listOf("Theme")),
-    SettingGroup("TMDB", Icons.Filled.VpnKey, listOf("TMDB key (actor photos)")),
-    SettingGroup("Backup", Icons.Filled.Backup, listOf("Back up", "Restore")),
-    SettingGroup("Start on boot", Icons.Filled.PowerSettingsNew, listOf("Open on device start")),
-    SettingGroup("Clear cache", Icons.Filled.CleaningServices, listOf("Clear cache")),
-    SettingGroup("About", Icons.Filled.Info, listOf("About")),
+    SettingGroup("Playlists", Icons.Outlined.Autorenew, listOf("Automatic playlist update", "Update all playlists now")),
+    SettingGroup("Languages", Icons.Outlined.RecordVoiceOver, listOf("Preferred audio language", "Subtitles")),
+    SettingGroup("Subtitle style", Icons.Outlined.FormatSize, listOf("Subtitle size", "Subtitle colour", "Subtitle background")),
+    SettingGroup("Video player", Icons.Outlined.OpenInNew, listOf("Video player")),
+    SettingGroup("Parental control", Icons.Outlined.Lock, listOf("Parental PIN", "Show hidden categories")),
+    SettingGroup("Theme", Icons.Outlined.ColorLens, listOf("Theme")),
+    SettingGroup("TMDB", Icons.Outlined.VpnKey, listOf("TMDB key (actor photos)")),
+    SettingGroup("Backup", Icons.Outlined.Backup, listOf("Back up", "Restore")),
+    SettingGroup("Start on boot", Icons.Outlined.PowerSettingsNew, listOf("Open on device start")),
+    SettingGroup("Clear cache", Icons.Outlined.CleaningServices, listOf("Clear cache")),
+    SettingGroup("About", Icons.Outlined.Info, listOf("About")),
 )
 
 @Composable
@@ -289,41 +289,41 @@ private fun settingRows(
         else -> languageName(s)
     }
     return listOf(
-        Triple(Icons.Filled.Autorenew, "Automatic playlist update", refreshLabel) to { setPicker("refresh") },
-        Triple(Icons.Filled.Refresh, "Update all playlists now", "Downloads fresh lists in the background") to {
+        Triple(Icons.Outlined.Autorenew, "Automatic playlist update", refreshLabel) to { setPicker("refresh") },
+        Triple(Icons.Outlined.Refresh, "Update all playlists now", "Downloads fresh lists in the background") to {
             Store.refreshAll()
             Toast.makeText(ctx, "Updating playlists…", Toast.LENGTH_SHORT).show()
         },
-        Triple(Icons.Filled.RecordVoiceOver, "Preferred audio language", languageName(Store.audioLanguage)) to { setPicker("audio") },
-        Triple(Icons.Filled.Subtitles, "Subtitles", subLabel) to { setPicker("subs") },
-        Triple(Icons.Filled.FormatSize, "Subtitle size", "${Store.subtitleSize}%") to { setPicker("subsize") },
-        Triple(Icons.Filled.Palette, "Subtitle colour", subColors.firstOrNull { it.first == Store.subtitleColor }?.second ?: "White") to { setPicker("subcolor") },
-        Triple(Icons.Filled.Subtitles, "Subtitle background", if (Store.subtitleBackground) "Dark box behind the text" else "Outline only") to {
+        Triple(Icons.Outlined.RecordVoiceOver, "Preferred audio language", languageName(Store.audioLanguage)) to { setPicker("audio") },
+        Triple(Icons.Outlined.Subtitles, "Subtitles", subLabel) to { setPicker("subs") },
+        Triple(Icons.Outlined.FormatSize, "Subtitle size", "${Store.subtitleSize}%") to { setPicker("subsize") },
+        Triple(Icons.Outlined.Palette, "Subtitle colour", subColors.firstOrNull { it.first == Store.subtitleColor }?.second ?: "White") to { setPicker("subcolor") },
+        Triple(Icons.Outlined.Subtitles, "Subtitle background", if (Store.subtitleBackground) "Dark box behind the text" else "Outline only") to {
             Store.subtitleBackground = !Store.subtitleBackground
         },
-        Triple(Icons.Filled.OpenInNew, "Video player", PlayerLauncher.choices.firstOrNull { it.first == Store.externalPlayer }?.second ?: "VIP Player") to { setPicker("player") },
-        Triple(Icons.Filled.VpnKey, "TMDB key (actor photos)", if (Store.tmdbKey.isNotBlank()) "Your own key" else if (com.vipplayer.app.BuildConfig.TMDB_KEY.isNotEmpty()) "Built in. Optional: use your own key" else "Not set") to { setPicker("tmdb") },
-        Triple(Icons.Filled.ColorLens, "Theme", Palettes.firstOrNull { it.id == Store.theme }?.label ?: "Black & gold") to { setPicker("theme") },
-        Triple(Icons.Filled.PowerSettingsNew, "Open on device start", if (Store.startOnBoot) "On" else "Off") to {
+        Triple(Icons.Outlined.OpenInNew, "Video player", PlayerLauncher.choices.firstOrNull { it.first == Store.externalPlayer }?.second ?: "VIP Player") to { setPicker("player") },
+        Triple(Icons.Outlined.VpnKey, "TMDB key (actor photos)", if (Store.tmdbKey.isNotBlank()) "Your own key" else if (com.vipplayer.app.BuildConfig.TMDB_KEY.isNotEmpty()) "Built in. Optional: use your own key" else "Not set") to { setPicker("tmdb") },
+        Triple(Icons.Outlined.ColorLens, "Theme", Palettes.firstOrNull { it.id == Store.theme }?.label ?: "Black & gold") to { setPicker("theme") },
+        Triple(Icons.Outlined.PowerSettingsNew, "Open on device start", if (Store.startOnBoot) "On" else "Off") to {
             Store.startOnBoot = !Store.startOnBoot
             afterBootToggle()
         },
-        Triple(Icons.Filled.Lock, "Parental PIN", if (Store.hasPin) "On. Select to remove" else "Off. Select to set a PIN") to {
+        Triple(Icons.Outlined.Lock, "Parental PIN", if (Store.hasPin) "On. Select to remove" else "Off. Select to set a PIN") to {
             setPinStep(if (Store.hasPin) "remove" else "set")
         },
-        Triple(Icons.Filled.Visibility, "Show hidden categories", "${Store.hiddenCount()} hidden") to {
+        Triple(Icons.Outlined.Visibility, "Show hidden categories", "${Store.hiddenCount()} hidden") to {
             Store.showAllCategories()
             changed()
             Toast.makeText(ctx, "All categories are visible again", Toast.LENGTH_SHORT).show()
         },
-        Triple(Icons.Filled.Backup, "Back up", "Saves playlists, favorites, history and settings to a file. Keep it private: it holds your logins") to { io.backup() },
-        Triple(Icons.Filled.Restore, "Restore", "Loads a backup file") to { io.restore() },
-        Triple(Icons.Filled.CleaningServices, "Clear cache", "Frees space. Lists and pictures download again") to {
+        Triple(Icons.Outlined.Backup, "Back up", "Saves playlists, favorites, history and settings to a file. Keep it private: it holds your logins") to { io.backup() },
+        Triple(Icons.Outlined.Restore, "Restore", "Loads a backup file") to { io.restore() },
+        Triple(Icons.Outlined.CleaningServices, "Clear cache", "Frees space. Lists and pictures download again") to {
             Store.clearCache(ctx)
             Toast.makeText(ctx, "Cache cleared", Toast.LENGTH_SHORT).show()
         },
         Triple(
-            Icons.Filled.Info,
+            Icons.Outlined.Info,
             "About",
             "VIP Player ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE}) · ExoPlayer ${MediaLibraryInfo.VERSION}",
         ) to {},

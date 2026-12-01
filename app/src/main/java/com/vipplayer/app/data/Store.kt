@@ -273,6 +273,17 @@ object Store {
         return catchupUrl(XtreamClient.normalize(p.server), p.username, p.password, streamIdOf(channel.url), e)
     }
 
+    private val accountCache = ConcurrentHashMap<String, Pair<Long, AccountInfo>>()
+
+    /** Xtream subscription details, cached for an hour. Null for M3U or on error. */
+    suspend fun account(p: Playlist): AccountInfo? = withContext(Dispatchers.IO) {
+        if (p.type != PlaylistType.XTREAM) return@withContext null
+        accountCache[p.id]?.takeIf { System.currentTimeMillis() - it.first < 60 * 60_000 }?.let { return@withContext it.second }
+        runCatching { XtreamClient(p.server, p.username, p.password).accountInfo() }.getOrNull()?.also {
+            accountCache[p.id] = System.currentTimeMillis() to it
+        }
+    }
+
     fun playlist(id: String): Playlist? = playlists().firstOrNull { it.id == id }
 
     // ---------------------------------------------------- playback positions

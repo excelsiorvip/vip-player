@@ -187,3 +187,13 @@ data class AccountInfo(
     val maxConnections: String,
     val timezone: String,
 )
+
+private val sportsWords = Regex(
+    "sport|\\bbein\\b|be ?in sport|\\bssc\\b|espn|dazn|eurosport|supersport|arena ?sport|\\bnba\\b|\\bnfl\\b|\\bnhl\\b|\\bmlb\\b|\\bufc\\b|\\bwwe\\b|" +
+        "boxing|\\bf1\\b|formula ?1|motogp|tennis|golf|cricket|rugby|football|soccer|laliga|la liga|serie a|bundesliga|ligue 1|premier league|" +
+        "champions league|\\buefa\\b|\\bfifa\\b|رياض|كرة",
+    RegexOption.IGNORE_CASE,
+)
+
+/** True for a provider category that looks like sports (beIN, SSC, ESPN, "Sports"…). */
+fun isSportsCategory(group: String): Boolean = sportsWords.containsMatchIn(group)
