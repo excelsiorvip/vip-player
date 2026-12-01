@@ -7,6 +7,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.Request
@@ -234,6 +236,41 @@ object Store {
         }.getOrDefault(emptyList())
         epgCache[k] = EpgCache(now, list)
         list
+    }
+
+    private val guideCache = ConcurrentHashMap<String, EpgCache>()
+    private val guideGate = Semaphore(4)
+
+    fun guideCached(p: Playlist, channel: Channel): List<EpgEntry>? = guideCache["${p.id}/${channel.url}"]?.list
+
+    /** The guide can show this playlist (Xtream only for now). */
+    fun hasGuide(p: Playlist): Boolean = p.type == PlaylistType.XTREAM
+
+    /**
+     * Full guide of a live channel for the TV guide grid, with catch-up flags.
+     * At most 4 requests at a time; cached for 30 minutes.
+     */
+    suspend fun guide(p: Playlist, channel: Channel): List<EpgEntry> {
+        if (!hasGuide(p) || !channel.url.contains("/live/")) return emptyList()
+        val k = "${p.id}/${channel.url}"
+        val now = System.currentTimeMillis()
+        guideCache[k]?.takeIf { now - it.at < 30 * 60_000 }?.let { return it.list }
+        return guideGate.withPermit {
+            guideCache[k]?.takeIf { now - it.at < 30 * 60_000 }?.let { return@withPermit it.list }
+            val list = withContext(Dispatchers.IO) {
+                runCatching {
+                    XtreamClient(p.server, p.username, p.password).fullEpg(streamIdOf(channel.url))
+                }.getOrDefault(emptyList())
+            }
+            guideCache[k] = EpgCache(System.currentTimeMillis(), list)
+            list
+        }
+    }
+
+    /** Catch-up link for a past programme of [channel], or null if not possible. */
+    fun catchup(p: Playlist, channel: Channel, e: EpgEntry): String? {
+        if (p.type != PlaylistType.XTREAM || !e.hasArchive || e.start > System.currentTimeMillis()) return null
+        return catchupUrl(XtreamClient.normalize(p.server), p.username, p.password, streamIdOf(channel.url), e)
     }
 
     fun playlist(id: String): Playlist? = playlists().firstOrNull { it.id == id }

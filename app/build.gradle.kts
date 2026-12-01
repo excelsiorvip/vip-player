@@ -22,7 +22,7 @@ android {
         minSdk = 21 // Android 5.0: practically every phone, tablet, TV box and emulator
         targetSdk = 35
         versionCode = 100 + runNumber
-        versionName = "0.3.$runNumber"
+        versionName = "0.4.$runNumber"
     }
 
     signingConfigs {

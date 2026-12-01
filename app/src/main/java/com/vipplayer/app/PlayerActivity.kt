@@ -2,7 +2,13 @@ package com.vipplayer.app
 
 import android.app.AlertDialog
 import android.graphics.Color as AndroidColor
+import android.app.PictureInPictureParams
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Build
+import android.util.Rational
+import androidx.annotation.RequiresApi
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -35,6 +41,18 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.PictureInPictureAlt
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.FocusRequester
+import com.vipplayer.app.ui.AutoFocus
+import com.vipplayer.app.ui.FocusBox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -106,6 +124,9 @@ object PlayerQueue {
     /** Ignore the saved position for the first item ("Play from start"). */
     var fromStart = false
 
+    /** A catch-up programme: seekable, not saved in history. */
+    var catchup = false
+
     fun set(
         playlistId: String,
         channels: List<Channel>,
@@ -120,6 +141,7 @@ object PlayerQueue {
         this.live = live
         this.autoNext = autoNext
         this.fromStart = fromStart
+        this.catchup = false
     }
 }
 
@@ -132,6 +154,26 @@ object PlayerQueue {
  */
 @OptIn(UnstableApi::class)
 class PlayerActivity : ComponentActivity() {
+    companion object {
+        /** Opens one live channel directly (from a reminder notification). */
+        fun intentFor(ctx: android.content.Context, playlistId: String, channel: Channel): Intent =
+            Intent(ctx, PlayerActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra("pid", playlistId)
+                .putExtra("name", channel.name)
+                .putExtra("url", channel.url)
+                .putExtra("logo", channel.logo)
+                .putExtra("group", channel.group)
+    }
+
+    /** A channel passed in the intent (reminder) replaces the queue. */
+    private fun takeIntent(i: Intent?) {
+        val url = i?.getStringExtra("url") ?: return
+        val ch = Channel(i.getStringExtra("name") ?: "", url, i.getStringExtra("logo") ?: "", i.getStringExtra("group") ?: "")
+        PlayerQueue.set(i.getStringExtra("pid") ?: "", listOf(ch), 0, live = true)
+        i.removeExtra("url")
+    }
+
     private lateinit var player: ExoPlayer
     private lateinit var playerView: PlayerView
     private val handler = Handler(Looper.getMainLooper())
@@ -146,6 +188,16 @@ class PlayerActivity : ComponentActivity() {
     private var clock by mutableStateOf("")
     private var epg by mutableStateOf<List<EpgEntry>>(emptyList())
     private var tickCount = 0
+
+    /** Digits typed on the remote, waiting to jump to that channel number. */
+    private var numberEntry by mutableStateOf("")
+
+    /** Channel list shown over the video (live). */
+    private var showList by mutableStateOf(false)
+    private var inPip by mutableStateOf(false)
+
+    /** The channel watched before the current one (Last channel key). */
+    private var previousIndex = -1
 
     private var retries = 0
     private var retryPending = false
@@ -162,6 +214,17 @@ class PlayerActivity : ComponentActivity() {
     private val hideOverlay = Runnable { overlay = false }
     private val stallCheck = Runnable { reconnect("Stream stalled") }
     private val nextEpisode = Runnable { zap(1) }
+    private val commitNumber = Runnable {
+        val n = numberEntry.toIntOrNull()
+        numberEntry = ""
+        if (n != null) {
+            if (n in 1..PlayerQueue.channels.size) {
+                goTo(n - 1)
+            } else {
+                Toast.makeText(this, "No channel $n in this list", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
     private val retry = Runnable {
         retryPending = false
         open()
@@ -179,6 +242,7 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        takeIntent(intent)
         if (PlayerQueue.channels.isEmpty()) {
             finish()
             return
@@ -197,35 +261,7 @@ class PlayerActivity : ComponentActivity() {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
 
-        val http = DefaultHttpDataSource.Factory()
-            .setUserAgent(USER_AGENT)
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(20_000)
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15_000, 50_000, 1_500, 3_000)
-            .build()
-        // Always pick the best quality the stream and device support,
-        // instead of starting low and climbing.
-        val trackSelector = DefaultTrackSelector(this).apply {
-            val b = buildUponParameters()
-                .setForceHighestSupportedBitrate(true)
-                .clearVideoSizeConstraints()
-                .setExceedRendererCapabilitiesIfNecessary(true)
-            // Preferred languages from Settings.
-            Store.audioLanguage.takeIf { it.isNotEmpty() }?.let { b.setPreferredAudioLanguage(it) }
-            when (val sub = Store.subtitleLanguage) {
-                "" -> b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                "auto" -> b.setSelectUndeterminedTextLanguage(true)
-                else -> b.setPreferredTextLanguage(sub).setSelectUndeterminedTextLanguage(true)
-            }
-            setParameters(b)
-        }
-        player = ExoPlayer.Builder(this)
-            .setTrackSelector(trackSelector)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http)))
-            .setLoadControl(loadControl)
-            .build()
+        player = PlayerFactory.create(this)
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING || state == Player.STATE_IDLE
@@ -240,7 +276,7 @@ class PlayerActivity : ComponentActivity() {
                         reconnect("Connection lost")
                     } else {
                         val d = player.duration
-                        if (d > 0) Store.saveProgress(PlayerQueue.playlistId, channel.url, d, d)
+                        if (d > 0 && !PlayerQueue.catchup) Store.saveProgress(PlayerQueue.playlistId, channel.url, d, d)
                         if (PlayerQueue.autoNext && index < PlayerQueue.channels.lastIndex) {
                             status = "Next: ${PlayerQueue.channels[index + 1].name}"
                             handler.postDelayed(nextEpisode, 3_000)
@@ -255,10 +291,12 @@ class PlayerActivity : ComponentActivity() {
 
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 applyPicture()
+                updatePipParams()
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 paused = !isPlaying && !player.playWhenReady
+                updatePipParams()
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -290,11 +328,30 @@ class PlayerActivity : ComponentActivity() {
         handler.post(tick)
     }
 
+    /** Another channel picked in the app while this player is still open (picture-in-picture). */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        takeIntent(intent)
+        if (PlayerQueue.channels.isEmpty()) return
+        saveProgress()
+        previousIndex = -1
+        index = PlayerQueue.index.coerceIn(0, PlayerQueue.channels.lastIndex)
+        retries = 0
+        retryPending = false
+        status = null
+        forceHls = false
+        resumeAt = 0
+        pictureMode = 0
+        showList = false
+        applyPicture()
+        open()
+    }
+
     private fun open() {
         handler.removeCallbacks(retry)
         handler.removeCallbacks(stallCheck)
         val ch = channel
-        if (!live && resumeAt == 0L && !PlayerQueue.fromStart) {
+        if (!live && !PlayerQueue.catchup && resumeAt == 0L && !PlayerQueue.fromStart) {
             val saved = Store.progress(PlayerQueue.playlistId, ch.url)
             if (saved != null && saved.inProgress) {
                 resumeAt = saved.position
@@ -302,18 +359,13 @@ class PlayerActivity : ComponentActivity() {
             }
         }
         PlayerQueue.fromStart = false
-        val item = MediaItem.Builder().setUri(ch.url)
-        if (forceHls || ch.url.contains(".m3u8")) {
-            item.setMimeType(MimeTypes.APPLICATION_M3U8)
-        } else if (ch.url.contains(".mpd")) {
-            item.setMimeType(MimeTypes.APPLICATION_MPD)
-        }
+        val item = PlayerFactory.item(ch.url, forceHls)
         if (resumeAt > 0) player.setMediaItem(item.build(), resumeAt) else player.setMediaItem(item.build())
         resumeAt = 0
         player.prepare()
         player.playWhenReady = true
         showOverlay()
-        Store.addRecent(PlayerQueue.playlistId, ch.url)
+        if (!PlayerQueue.catchup) Store.addRecent(PlayerQueue.playlistId, ch.url)
         epg = emptyList()
         if (live) {
             val pl = Store.playlist(PlayerQueue.playlistId)
@@ -327,7 +379,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun saveProgress() {
-        if (live || !::player.isInitialized) return
+        if (live || PlayerQueue.catchup || !::player.isInitialized) return
         val d = player.duration
         if (d > 0) Store.saveProgress(PlayerQueue.playlistId, channel.url, player.currentPosition, d)
     }
@@ -346,10 +398,24 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun zap(delta: Int) {
+        val n = PlayerQueue.channels.size
+        goTo(((index + delta) % n + n) % n)
+    }
+
+    private fun lastChannel() {
+        if (previousIndex in PlayerQueue.channels.indices && previousIndex != index) {
+            goTo(previousIndex)
+        } else {
+            Toast.makeText(this, "No previous channel yet", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun goTo(i: Int) {
+        if (i !in PlayerQueue.channels.indices) return
         handler.removeCallbacks(nextEpisode)
         saveProgress()
-        val n = PlayerQueue.channels.size
-        index = ((index + delta) % n + n) % n
+        if (i != index) previousIndex = index
+        index = i
         retries = 0
         retryPending = false
         status = null
@@ -431,27 +497,46 @@ class PlayerActivity : ComponentActivity() {
         handler.removeCallbacks(hideOverlay)
         val ch = channel
         val fav = ch.url in Store.favorites(PlayerQueue.playlistId)
-        val items = arrayOf(
-            "Audio track",
-            "Subtitles",
-            "Picture size",
-            if (fav) "Remove from favorites" else "Add to favorites",
+        val items = ArrayList<Pair<String, () -> Unit>>()
+        items.add("Audio track" to { trackDialog(C.TRACK_TYPE_AUDIO, "Audio track") })
+        items.add("Subtitles" to { trackDialog(C.TRACK_TYPE_TEXT, "Subtitles") })
+        items.add("Picture size" to { cycleResize() })
+        items.add(
+            (if (fav) "Remove from favorites" else "Add to favorites") to {
+                val added = Store.toggleFavorite(PlayerQueue.playlistId, ch.url)
+                Toast.makeText(this, if (added) "Added to favorites" else "Removed from favorites", Toast.LENGTH_SHORT).show()
+            },
         )
+        if (live && !PlayerQueue.catchup) {
+            items.add("Last channel" to { lastChannel() })
+            items.add("Record this programme" to { recordNow() })
+            items.add(
+                "Multi-screen" to {
+                    player.stop()
+                    MultiScreenActivity.start(this, PlayerQueue.playlistId, PlayerQueue.channels, ch)
+                    finish()
+                },
+            )
+        }
+        if (canPip) items.add("Picture-in-picture" to { enterPip() })
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle(ch.name)
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> trackDialog(C.TRACK_TYPE_AUDIO, "Audio track")
-                    1 -> trackDialog(C.TRACK_TYPE_TEXT, "Subtitles")
-                    2 -> cycleResize()
-                    3 -> {
-                        val added = Store.toggleFavorite(PlayerQueue.playlistId, ch.url)
-                        Toast.makeText(this, if (added) "Added to favorites" else "Removed from favorites", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
+            .setItems(items.map { it.first }.toTypedArray()) { _, which -> items[which].second() }
             .setOnDismissListener { showOverlay() }
             .show()
+    }
+
+    /** Records the current channel until the programme on now ends (or one hour without a guide). */
+    private fun recordNow() {
+        val ch = channel
+        val now = System.currentTimeMillis()
+        val (cur, _) = nowAndNext(epg, now)
+        val title = cur?.title ?: ch.name
+        val start = cur?.start ?: now
+        val end = cur?.end ?: (now + 60 * 60_000L)
+        com.vipplayer.app.background.Recordings.add(PlayerQueue.playlistId, ch, title, start, end)
+        val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+        Toast.makeText(this, "Recording until ${fmt.format(Date(end))}. Find it under Recordings.", Toast.LENGTH_LONG).show()
     }
 
     private fun trackDialog(type: Int, title: String) {
@@ -474,22 +559,57 @@ class PlayerActivity : ComponentActivity() {
         KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
         KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_SPACE,
         KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO, KeyEvent.KEYCODE_T,
+        KeyEvent.KEYCODE_LAST_CHANNEL, KeyEvent.KEYCODE_L, KeyEvent.KEYCODE_GUIDE,
     )
+
+    private fun digitOf(code: Int): Int = when (code) {
+        in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> code - KeyEvent.KEYCODE_0
+        in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 -> code - KeyEvent.KEYCODE_NUMPAD_0
+        else -> -1
+    }
+
+    private fun openList() {
+        handler.removeCallbacks(hideOverlay)
+        overlay = false
+        showList = true
+    }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val code = event.keyCode
+        // The channel list over the video handles its own keys; Back closes it.
+        if (showList) {
+            if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE) {
+                if (event.action == KeyEvent.ACTION_UP) showList = false
+                return true
+            }
+            return super.dispatchKeyEvent(event)
+        }
+        val digit = digitOf(code)
+        if (digit >= 0 && live) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && numberEntry.length < 5) {
+                numberEntry += digit
+                handler.removeCallbacks(commitNumber)
+                handler.postDelayed(commitNumber, 1_500)
+            }
+            return true
+        }
         if (code !in ourKeys) return super.dispatchKeyEvent(event)
         if (event.action != KeyEvent.ACTION_DOWN) return true
         when (code) {
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP -> zap(-1)
             KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> zap(1)
-            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> if (live) showOverlay() else seekBy(-10_000)
+            KeyEvent.KEYCODE_DPAD_LEFT -> if (live) openList() else seekBy(-10_000)
+            KeyEvent.KEYCODE_MEDIA_REWIND -> if (live) showOverlay() else seekBy(-10_000)
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> if (live) showOverlay() else seekBy(10_000)
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER ->
-                if (event.repeatCount > 0) {
+                if (numberEntry.isNotEmpty()) {
+                    handler.removeCallbacks(commitNumber)
+                    commitNumber.run()
+                } else if (event.repeatCount > 0) {
                     Unit
                 } else if (live) {
-                    if (overlay) overlay = false else showOverlay()
+                    // OK opens the channel list, like most TV players.
+                    openList()
                 } else {
                     togglePause()
                 }
@@ -497,8 +617,56 @@ class PlayerActivity : ComponentActivity() {
             KeyEvent.KEYCODE_SPACE -> togglePause()
             KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_T -> if (event.repeatCount == 0) showMenu()
             KeyEvent.KEYCODE_INFO -> showOverlay()
+            KeyEvent.KEYCODE_LAST_CHANNEL, KeyEvent.KEYCODE_L -> if (event.repeatCount == 0) lastChannel()
+            KeyEvent.KEYCODE_GUIDE -> if (event.repeatCount == 0 && live) openList()
         }
         return true
+    }
+
+    // ------------------------------------------------------------ Picture-in-picture
+
+    private val canPip: Boolean
+        get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) &&
+            !packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun pipParams(): PictureInPictureParams {
+        val v = player.videoSize
+        var ratio = if (v.width > 0 && v.height > 0) v.width * v.pixelWidthHeightRatio / v.height else 16f / 9f
+        ratio = ratio.coerceIn(1f / 2.39f, 2.39f)
+        val b = PictureInPictureParams.Builder().setAspectRatio(Rational((ratio * 1000).toInt(), 1000))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) b.setAutoEnterEnabled(player.isPlaying)
+        return b.build()
+    }
+
+    fun enterPip() {
+        if (!canPip) {
+            Toast.makeText(this, "Picture-in-picture is not available on this device", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching { enterPictureInPictureMode(pipParams()) }
+        }
+    }
+
+    private fun updatePipParams() {
+        if (canPip && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) runCatching { setPictureInPictureParams(pipParams()) }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        // Home pressed while watching on a phone: keep playing in a small window.
+        if (Build.VERSION.SDK_INT in Build.VERSION_CODES.O until Build.VERSION_CODES.S && canPip && player.isPlaying) enterPip()
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        inPip = isInPictureInPictureMode
+        if (inPip) {
+            overlay = false
+            showList = false
+        }
     }
 
     override fun onStop() {
@@ -552,11 +720,71 @@ class PlayerActivity : ComponentActivity() {
                 }
             }
             AnimatedVisibility(
-                visible = overlay,
+                visible = overlay && !inPip,
                 enter = fadeIn(),
                 exit = fadeOut(),
                 modifier = Modifier.align(Alignment.BottomCenter),
             ) { InfoBar() }
+            if (numberEntry.isNotEmpty() && !inPip) {
+                Text(
+                    numberEntry,
+                    color = Color.White,
+                    fontSize = 44.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(28.dp)
+                        .background(Color(0xB3000000), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                )
+            }
+            if (showList && !inPip) {
+                Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { showList = false } })
+                MiniList(Modifier.align(Alignment.CenterStart))
+            }
+        }
+    }
+
+    /** Channel list over the video: pick another channel without leaving the player. */
+    @Composable
+    private fun MiniList(modifier: Modifier) {
+        val list = PlayerQueue.channels
+        val current = index
+        val state = rememberLazyListState(initialFirstVisibleItemIndex = (current - 4).coerceAtLeast(0))
+        val focus = remember { FocusRequester() }
+        AutoFocus(focus)
+        Column(
+            modifier.fillMaxHeight().width(380.dp)
+                .background(Brush.horizontalGradient(listOf(Color(0xF2140A24), Color(0xD9140A24)))),
+        ) {
+            Text(
+                channel.group.ifEmpty { "Channels" },
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp),
+            )
+            LazyColumn(state = state, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+                itemsIndexed(list, contentType = { _, _ -> "ch" }) { i, ch ->
+                    FocusBox(
+                        onClick = {
+                            showList = false
+                            if (i != index) goTo(i) else showOverlay()
+                        },
+                        selected = i == current,
+                        focusRequester = if (i == current) focus else null,
+                        padding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.fillMaxWidth().height(52.dp).padding(vertical = 2.dp),
+                    ) {
+                        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("${i + 1}", fontSize = 12.sp, color = Color.White.copy(alpha = 0.6f), modifier = Modifier.width(40.dp))
+                            Logo(ch.logo, ch.name, 34.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Text(ch.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -633,6 +861,10 @@ class PlayerActivity : ComponentActivity() {
                     }
                 }
             }
+            if (live) {
+                Btn(Icons.Filled.Menu, "Channel list") { openList() }
+                Btn(Icons.Filled.History, "Last channel") { lastChannel() }
+            }
             Btn(Icons.Filled.KeyboardArrowUp, "Previous") { zap(-1) }
             Btn(Icons.Filled.KeyboardArrowDown, "Next") { zap(1) }
             if (!live) {
@@ -640,6 +872,7 @@ class PlayerActivity : ComponentActivity() {
                 Btn(Icons.Filled.Forward10, "Forward 10 seconds") { seekBy(10_000) }
             }
             Btn(Icons.Filled.AspectRatio, "Picture size") { cycleResize() }
+            if (canPip) Btn(Icons.Filled.PictureInPictureAlt, "Picture-in-picture") { enterPip() }
             Btn(Icons.Filled.Tune, "Audio, subtitles and more") { showMenu() }
         }
     }

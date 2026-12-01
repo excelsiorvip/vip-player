@@ -83,4 +83,21 @@ class CoreLogicTest {
         assertEquals("123", streamIdOf("http://h/live/u/p/123.ts"))
         assertEquals("55", streamIdOf("http://h/movie/u/p/55.mkv"))
     }
+
+    @Test
+    fun catchupLinkUsesProviderTimeAndRoundsMinutesUp() {
+        val e = EpgEntry("News", 1_000_000L, 1_000_000L + 30 * 60_000L + 1, "", hasArchive = true, serverStart = "2024-05-10 14:05:00")
+        assertEquals(
+            "http://h:8080/timeshift/my%20user/p%40ss/31/2024-05-10:14-05/77.ts",
+            catchupUrl("http://h:8080/", "my user", "p@ss", "77", e),
+        )
+        assertNull(catchupUrl("http://h", "u", "p", "1", e.copy(serverStart = "")))
+    }
+
+    @Test
+    fun halfHourFloor() {
+        val halfHour = 30 * 60_000L
+        assertEquals(4 * halfHour, floorHalfHour(4 * halfHour + 1_234))
+        assertEquals(4 * halfHour, floorHalfHour(4 * halfHour))
+    }
 }

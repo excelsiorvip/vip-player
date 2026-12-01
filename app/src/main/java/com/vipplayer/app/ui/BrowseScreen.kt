@@ -163,11 +163,15 @@ fun BrowseScreen(playlist: Playlist, section: Section, nav: Nav) {
         Toast.makeText(ctx, if (added) "Added to favorites" else "Removed from favorites", Toast.LENGTH_SHORT).show()
     }
 
-    Column(Modifier.fillMaxSize()) {
+    // On wide screens Movies and Series use the same frame as Live (sidebar, clock).
+    val framed = wide && section != Section.LIVE
+    val body: @Composable () -> Unit = { Column(Modifier.fillMaxSize()) {
         val cat = category
-        TopBar(if (!wide && cat != null) label(cat) else "${playlist.name} · ${section.label}") {
-            FocusBox(onClick = { reload++ }, padding = PaddingValues(8.dp)) {
-                Icon(Icons.Filled.Refresh, "Update")
+        if (!framed) {
+            TopBar(if (!wide && cat != null) label(cat) else "${playlist.name} · ${section.label}") {
+                FocusBox(onClick = { reload++ }, padding = PaddingValues(8.dp)) {
+                    Icon(Icons.Filled.Refresh, "Update")
+                }
             }
         }
         val d = data
@@ -199,8 +203,19 @@ fun BrowseScreen(playlist: Playlist, section: Section, nav: Nav) {
             )
             else -> ItemsPane(d, section, cat, query, { query = it }, favs, recent, ::open, ::toggleFav, Modifier.fillMaxSize(), playlist.id, excluded)
         }
+    } }
+    if (framed) {
+        Shell(
+            playlist, nav,
+            if (section == Section.MOVIES) ShellTab.MOVIES else ShellTab.SERIES,
+            section.label,
+            onRefresh = { reload++ },
+            content = body,
+        )
+    } else {
+        body()
     }
-    CategoryDialogs(
+    CategoryDialogsShared(
         playlist.id, section, askPinFor, menuFor, locked,
         onUnlocked = { c ->
             askPinFor = null
@@ -219,7 +234,7 @@ fun BrowseScreen(playlist: Playlist, section: Section, nav: Nav) {
 }
 
 @Composable
-private fun CategoryDialogs(
+internal fun CategoryDialogsShared(
     playlistId: String,
     section: Section,
     askPinFor: String?,
@@ -228,10 +243,11 @@ private fun CategoryDialogs(
     onUnlocked: (String) -> Unit,
     onChanged: () -> Unit,
     close: () -> Unit,
+    pinTitle: (String) -> String = { "\"$it\" is locked. Enter your PIN" },
 ) {
     val ctx = LocalContext.current
     askPinFor?.let { c ->
-        PinDialog("\"$c\" is locked. Enter your PIN", close) { pin ->
+        PinDialog(pinTitle(c), close) { pin ->
             if (Store.checkPin(pin)) {
                 Store.unlockedThisSession.add("$playlistId|${section.name}|$c")
                 onUnlocked(c)

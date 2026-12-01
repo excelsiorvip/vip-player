@@ -255,6 +255,36 @@ class XtreamClient(server: String, private val username: String, private val pas
         return out
     }
 
+    /**
+     * Full guide of one channel (past days that are archived, today and the
+     * next days), with the catch-up flag of each programme.
+     */
+    fun fullEpg(streamId: String): List<EpgEntry> {
+        val j = JSONTokener(
+            getText(mapOf("action" to "get_simple_data_table", "stream_id" to streamId)),
+        ).nextValue() as? JSONObject ?: return emptyList()
+        val arr = j.optJSONArray("epg_listings") ?: return emptyList()
+        val out = ArrayList<EpgEntry>(arr.length())
+        for (i in 0 until arr.length()) {
+            val e = arr.optJSONObject(i) ?: continue
+            val start = e.optString("start_timestamp").toLongOrNull() ?: continue
+            val end = e.optString("stop_timestamp").toLongOrNull() ?: continue
+            if (end <= start) continue
+            out.add(
+                EpgEntry(
+                    title = b64(e.optString("title")),
+                    start = start * 1000,
+                    end = end * 1000,
+                    description = b64(e.optString("description")),
+                    hasArchive = e.optString("has_archive") == "1",
+                    serverStart = e.optString("start"),
+                ),
+            )
+        }
+        out.sortBy { it.start }
+        return out
+    }
+
     private fun b64(s: String): String =
         runCatching { String(android.util.Base64.decode(s, android.util.Base64.DEFAULT), Charsets.UTF_8) }
             .getOrDefault(s).trim()

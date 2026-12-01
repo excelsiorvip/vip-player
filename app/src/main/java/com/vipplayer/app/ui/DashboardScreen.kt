@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.CalendarViewWeek
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Search
@@ -90,6 +92,14 @@ fun DashboardScreen(playlist: Playlist, nav: Nav) {
                     Spacer(Modifier.width(6.dp))
                     Text("Search")
                 }
+            }
+            Spacer(Modifier.width(8.dp))
+            FocusBox(onClick = { nav.push(Route.Guide(playlist, null)) }, padding = PaddingValues(10.dp)) {
+                Icon(Icons.Filled.CalendarViewWeek, "TV guide")
+            }
+            Spacer(Modifier.width(8.dp))
+            FocusBox(onClick = { nav.push(Route.Recordings(playlist)) }, padding = PaddingValues(10.dp)) {
+                Icon(Icons.Filled.Videocam, "Recordings")
             }
             Spacer(Modifier.width(8.dp))
             FocusBox(onClick = { nav.push(Route.Settings) }, padding = PaddingValues(10.dp)) {

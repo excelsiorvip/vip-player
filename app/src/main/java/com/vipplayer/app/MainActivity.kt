@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
@@ -16,6 +17,10 @@ import com.vipplayer.app.data.Playlist
 import com.vipplayer.app.data.Section
 import com.vipplayer.app.ui.AddPlaylistScreen
 import com.vipplayer.app.ui.BrowseScreen
+import com.vipplayer.app.ui.GuideScreen
+import com.vipplayer.app.ui.RecordingsScreen
+import com.vipplayer.app.ui.LiveScreen
+import androidx.compose.ui.platform.LocalConfiguration
 import com.vipplayer.app.ui.DashboardScreen
 import com.vipplayer.app.ui.HomeScreen
 import com.vipplayer.app.ui.MovieScreen
@@ -36,9 +41,18 @@ sealed interface Route {
     data class Movie(val playlist: Playlist, val movie: Channel) : Route
     data class Search(val playlist: Playlist) : Route
     data object Settings : Route
+    data class Guide(val playlist: Playlist, val group: String?) : Route
+    data class Recordings(val playlist: Playlist) : Route
 }
 
-class Nav(val push: (Route) -> Unit, val pop: () -> Unit)
+class Nav(
+    val push: (Route) -> Unit,
+    val pop: () -> Unit,
+    /** Swap the current screen for another one (sidebar). */
+    val replace: (Route) -> Unit,
+    /** Go back to the first screen that matches. */
+    val popTo: ((Route) -> Boolean) -> Unit,
+)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -61,23 +75,43 @@ private fun AppRoot() {
                     holder.removeState(depth)
                 }
             },
+            replace = {
+                holder.removeState(stack.size)
+                stack[stack.lastIndex] = it
+            },
+            popTo = { match ->
+                while (stack.size > 1 && !match(stack[stack.lastIndex])) {
+                    val depth = stack.size
+                    stack.removeAt(stack.lastIndex)
+                    holder.removeState(depth)
+                }
+            },
         )
     }
     BackHandler(enabled = stack.size > 1) { nav.pop() }
     Surface(Modifier.fillMaxSize(), color = VipColors.Bg) {
         val top = stack[stack.lastIndex]
+        val wide = LocalConfiguration.current.screenWidthDp >= 720
         UpdateCheck()
         holder.SaveableStateProvider(stack.size) {
+          key(top) {
             when (top) {
                 Route.Home -> HomeScreen(nav)
                 is Route.Add -> AddPlaylistScreen(top.edit, nav)
                 is Route.Dashboard -> DashboardScreen(top.playlist, nav)
-                is Route.Browse -> BrowseScreen(top.playlist, top.section, nav)
+                is Route.Browse -> if (top.section == Section.LIVE && wide) {
+                    LiveScreen(top.playlist, nav)
+                } else {
+                    BrowseScreen(top.playlist, top.section, nav)
+                }
+                is Route.Guide -> GuideScreen(top.playlist, top.group, nav)
+                is Route.Recordings -> RecordingsScreen(top.playlist, nav)
                 is Route.Series -> SeriesScreen(top.playlist, top.series)
                 is Route.Movie -> MovieScreen(top.playlist, top.movie)
                 is Route.Search -> SearchScreen(top.playlist, nav)
                 Route.Settings -> SettingsScreen()
             }
+          }
         }
     }
 }

@@ -106,8 +106,36 @@ data class Progress(val position: Long, val duration: Long, val updatedAt: Long)
     val inProgress: Boolean get() = !watched && position > 30_000
 }
 
-/** One programme from the provider's EPG. Times are epoch milliseconds. */
-data class EpgEntry(val title: String, val start: Long, val end: Long, val description: String)
+/**
+ * One programme from the provider's EPG. Times are epoch milliseconds.
+ * [hasArchive]: the provider keeps a recording (catch-up). [serverStart]: the
+ * start time as the provider wrote it ("2024-05-10 14:00:00"), needed for
+ * catch-up links because providers use their own time zone.
+ */
+data class EpgEntry(
+    val title: String,
+    val start: Long,
+    val end: Long,
+    val description: String,
+    val hasArchive: Boolean = false,
+    val serverStart: String = "",
+)
+
+/**
+ * Xtream catch-up link for a past programme:
+ * {server}/timeshift/{user}/{pass}/{minutes}/{YYYY-MM-DD:HH-MM}/{streamId}.ts
+ * Returns null when the programme has no usable start time.
+ */
+fun catchupUrl(server: String, user: String, pass: String, streamId: String, e: EpgEntry): String? {
+    val m = Regex("""^(\d{4}-\d{2}-\d{2})[ T](\d{2}):(\d{2})""").find(e.serverStart.trim()) ?: return null
+    val (date, hh, mm) = m.destructured
+    val minutes = ((e.end - e.start + 59_999) / 60_000).coerceAtLeast(1)
+    fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+    return "${server.trimEnd('/')}/timeshift/${enc(user)}/${enc(pass)}/$minutes/$date:$hh-$mm/$streamId.ts"
+}
+
+/** Rounds [ms] down to the half hour, for the guide's time ruler. */
+fun floorHalfHour(ms: Long): Long = ms - ms % (30 * 60_000L)
 
 /** Picks the programme on now and the next one from a list. */
 fun nowAndNext(list: List<EpgEntry>, now: Long): Pair<EpgEntry?, EpgEntry?> {
