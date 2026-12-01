@@ -3,18 +3,61 @@ package com.vipplayer.app.ui
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import com.vipplayer.app.data.Store
 
-/** VIP Player look: deep charcoal surfaces with a warm coral accent. */
+/** A colour theme: background gradient, surfaces and accent. */
+class VipPalette(
+    val id: String,
+    val label: String,
+    val gradient: List<Color>,
+    val surface: Color,
+    val surfaceHigh: Color,
+    val accent: Color,
+)
+
+val Palettes = listOf(
+    VipPalette("purple", "Purple night", listOf(Color(0xFF170B2B), Color(0xFF23103A), Color(0xFF341033)), Color(0xFF1D1030), Color(0xFF2A1A40), Color(0xFFFF6A3D)),
+    VipPalette("ocean", "Ocean blue", listOf(Color(0xFF07142B), Color(0xFF0B2140), Color(0xFF0B2F4A)), Color(0xFF0E1D33), Color(0xFF172A45), Color(0xFF3DA5FF)),
+    VipPalette("emerald", "Emerald", listOf(Color(0xFF061A14), Color(0xFF0A2A20), Color(0xFF0F3326)), Color(0xFF0D221B), Color(0xFF163328), Color(0xFF2ECC71)),
+    VipPalette("crimson", "Crimson", listOf(Color(0xFF1A0709), Color(0xFF2A0B10), Color(0xFF3A0E14)), Color(0xFF241014), Color(0xFF34181E), Color(0xFFFF4757)),
+    VipPalette("classic", "Classic dark", listOf(Color(0xFF0D1015), Color(0xFF11161D), Color(0xFF161B22)), Color(0xFF161B22), Color(0xFF1F2630), Color(0xFFFF6A3D)),
+)
+
+/** VIP Player colours. They follow the chosen theme; screens update when it changes. */
 object VipColors {
-    val Bg = Color(0xFF0D1015)
-    val Surface = Color(0xFF161B22)
-    val SurfaceHigh = Color(0xFF1F2630)
-    val Accent = Color(0xFFFF6A3D)
-    val AccentSoft = Color(0x33FF6A3D)
+    var palette by mutableStateOf(Palettes[0])
+
+    fun load() {
+        palette = Palettes.firstOrNull { it.id == Store.theme } ?: Palettes[0]
+    }
+
+    fun set(id: String) {
+        Store.theme = id
+        load()
+    }
+
+    val Bg: Color get() = palette.gradient.first()
+    val Surface: Color get() = palette.surface
+    val SurfaceHigh: Color get() = palette.surfaceHigh
+    val Accent: Color get() = palette.accent
+    val AccentSoft: Color get() = palette.accent.copy(alpha = 0.2f)
     val Text = Color(0xFFE9EDF2)
-    val TextDim = Color(0xFF8B95A3)
+    val TextDim = Color(0xFF9AA3B2)
 }
+
+/** Background gradient of the current theme. */
+val VipGradient: Brush
+    get() = Brush.linearGradient(
+        VipColors.palette.gradient,
+        start = Offset(0f, 0f),
+        end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
+    )
 
 @Composable
 fun VipTheme(content: @Composable () -> Unit) {

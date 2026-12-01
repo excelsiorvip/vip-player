@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -94,7 +95,7 @@ private fun AppRoot() {
         )
     }
     BackHandler(enabled = stack.size > 1) { nav.pop() }
-    Surface(Modifier.fillMaxSize(), color = VipColors.Bg) {
+    Surface(Modifier.fillMaxSize().background(com.vipplayer.app.ui.VipGradient), color = androidx.compose.ui.graphics.Color.Transparent) {
         val top = stack[stack.lastIndex]
         val wide = LocalConfiguration.current.screenWidthDp >= 600
         UpdateCheck()

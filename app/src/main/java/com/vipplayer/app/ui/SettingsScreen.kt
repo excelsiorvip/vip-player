@@ -1,5 +1,16 @@
 package com.vipplayer.app.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.ColorLens
+import androidx.compose.material.icons.filled.FormatSize
+import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.Restore
+import com.vipplayer.app.PlayerLauncher
+
 import android.widget.Toast
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -48,6 +59,46 @@ private val languages = listOf(
     "it" to "Italian", "pt" to "Portuguese", "tr" to "Turkish", "nl" to "Dutch", "ru" to "Russian",
 )
 
+private val subColors = listOf("white" to "White", "yellow" to "Yellow", "cyan" to "Cyan")
+
+class BackupActions(val backup: () -> Unit, val restore: () -> Unit)
+
+/** Backup files: through Android's file picker, or the app's own folder on TVs without one. */
+object Backup {
+    private fun localFile(ctx: android.content.Context) =
+        java.io.File(ctx.getExternalFilesDir(null) ?: ctx.filesDir, "vip-player-backup.json")
+
+    fun write(ctx: android.content.Context, uri: android.net.Uri) {
+        val ok = runCatching {
+            ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(Store.exportBackup().toByteArray()) }
+        }.isSuccess
+        Toast.makeText(ctx, if (ok) "Backup saved" else "Could not save the backup", Toast.LENGTH_LONG).show()
+    }
+
+    fun read(ctx: android.content.Context, uri: android.net.Uri): Boolean = restore(ctx) {
+        ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) }
+    }
+
+    fun writeLocal(ctx: android.content.Context) {
+        val f = localFile(ctx)
+        val ok = runCatching { f.writeText(Store.exportBackup()) }.isSuccess
+        Toast.makeText(ctx, if (ok) "Backup saved to ${f.path}" else "Could not save the backup", Toast.LENGTH_LONG).show()
+    }
+
+    fun readLocal(ctx: android.content.Context): Boolean = restore(ctx) { localFile(ctx).readText() }
+
+    private fun restore(ctx: android.content.Context, text: () -> String): Boolean {
+        val r = runCatching { Store.importBackup(text()) }
+        r.onSuccess {
+            VipColors.load()
+            Toast.makeText(ctx, "Restored ($it playlists)", Toast.LENGTH_LONG).show()
+        }.onFailure {
+            Toast.makeText(ctx, "Could not restore: ${it.message}", Toast.LENGTH_LONG).show()
+        }
+        return r.isSuccess
+    }
+}
+
 private fun languageName(code: String) = languages.firstOrNull { it.first == code }?.second ?: code
 
 @Composable
@@ -59,7 +110,47 @@ fun SettingsScreen() {
     val first = remember { FocusRequester() }
     AutoFocus(first)
 
-    val rows = remember(version) { settingRows(ctx, { picker = it }, { pinStep = it }, { version++ }) }
+    // Backup and restore go through Android's file picker; TVs without one use the app's folder.
+    val backupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) Backup.write(ctx, uri)
+    }
+    val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && Backup.read(ctx, uri)) version++
+    }
+    val io = remember {
+        BackupActions(
+            backup = {
+                try {
+                    backupLauncher.launch("vip-player-backup.json")
+                } catch (e: android.content.ActivityNotFoundException) {
+                    Backup.writeLocal(ctx)
+                }
+            },
+            restore = {
+                try {
+                    restoreLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+                } catch (e: android.content.ActivityNotFoundException) {
+                    if (Backup.readLocal(ctx)) version++
+                }
+            },
+        )
+    }
+    val overlayCheck = remember {
+        {
+            if (Store.startOnBoot && android.os.Build.VERSION.SDK_INT >= 29 && !android.provider.Settings.canDrawOverlays(ctx)) {
+                Toast.makeText(ctx, "Allow \"Display over other apps\" so VIP Player can open when the device starts", Toast.LENGTH_LONG).show()
+                runCatching {
+                    ctx.startActivity(
+                        android.content.Intent(
+                            android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            android.net.Uri.parse("package:${ctx.packageName}"),
+                        ),
+                    )
+                }
+            }
+        }
+    }
+    val rows = remember(version) { settingRows(ctx, { picker = it }, { pinStep = it }, { version++ }, io, overlayCheck) }
 
     Column(Modifier.fillMaxSize()) {
         TopBar("Settings")
@@ -78,6 +169,8 @@ private fun settingRows(
     setPicker: (String) -> Unit,
     setPinStep: (String) -> Unit,
     changed: () -> Unit,
+    io: BackupActions,
+    afterBootToggle: () -> Unit,
 ): List<Pair<Triple<ImageVector, String, String>, () -> Unit>> {
     val refreshLabel = when (val h = Store.autoRefreshHours) {
         0 -> "Off"
@@ -96,6 +189,17 @@ private fun settingRows(
         },
         Triple(Icons.Filled.RecordVoiceOver, "Preferred audio language", languageName(Store.audioLanguage)) to { setPicker("audio") },
         Triple(Icons.Filled.Subtitles, "Subtitles", subLabel) to { setPicker("subs") },
+        Triple(Icons.Filled.FormatSize, "Subtitle size", "${Store.subtitleSize}%") to { setPicker("subsize") },
+        Triple(Icons.Filled.Palette, "Subtitle colour", subColors.firstOrNull { it.first == Store.subtitleColor }?.second ?: "White") to { setPicker("subcolor") },
+        Triple(Icons.Filled.Subtitles, "Subtitle background", if (Store.subtitleBackground) "Dark box behind the text" else "Outline only") to {
+            Store.subtitleBackground = !Store.subtitleBackground
+        },
+        Triple(Icons.Filled.OpenInNew, "Video player", PlayerLauncher.choices.firstOrNull { it.first == Store.externalPlayer }?.second ?: "VIP Player") to { setPicker("player") },
+        Triple(Icons.Filled.ColorLens, "Theme", Palettes.firstOrNull { it.id == Store.theme }?.label ?: "Purple night") to { setPicker("theme") },
+        Triple(Icons.Filled.PowerSettingsNew, "Open on device start", if (Store.startOnBoot) "On" else "Off") to {
+            Store.startOnBoot = !Store.startOnBoot
+            afterBootToggle()
+        },
         Triple(Icons.Filled.Lock, "Parental PIN", if (Store.hasPin) "On. Select to remove" else "Off. Select to set a PIN") to {
             setPinStep(if (Store.hasPin) "remove" else "set")
         },
@@ -104,6 +208,8 @@ private fun settingRows(
             changed()
             Toast.makeText(ctx, "All categories are visible again", Toast.LENGTH_SHORT).show()
         },
+        Triple(Icons.Filled.Backup, "Back up", "Saves playlists, favorites, history and settings to a file. Keep it private: it holds your logins") to { io.backup() },
+        Triple(Icons.Filled.Restore, "Restore", "Loads a backup file") to { io.restore() },
         Triple(Icons.Filled.CleaningServices, "Clear cache", "Frees space. Lists and pictures download again") to {
             Store.clearCache(ctx)
             Toast.makeText(ctx, "Cache cleared", Toast.LENGTH_SHORT).show()
@@ -138,6 +244,34 @@ private fun SettingsDialogs(
             languages,
             Store.audioLanguage,
             { Store.audioLanguage = it; setPicker(null); changed() },
+            { setPicker(null) },
+        )
+        "subsize" -> ChoiceDialog(
+            "Subtitle size",
+            listOf(75 to "Small", 100 to "Normal", 130 to "Large", 160 to "Extra large"),
+            Store.subtitleSize,
+            { Store.subtitleSize = it; setPicker(null); changed() },
+            { setPicker(null) },
+        )
+        "subcolor" -> ChoiceDialog(
+            "Subtitle colour",
+            subColors,
+            Store.subtitleColor,
+            { Store.subtitleColor = it; setPicker(null); changed() },
+            { setPicker(null) },
+        )
+        "player" -> ChoiceDialog(
+            "Video player",
+            PlayerLauncher.choices,
+            Store.externalPlayer,
+            { Store.externalPlayer = it; setPicker(null); changed() },
+            { setPicker(null) },
+        )
+        "theme" -> ChoiceDialog(
+            "Theme",
+            Palettes.map { it.id to it.label },
+            Store.theme,
+            { VipColors.set(it); setPicker(null); changed() },
             { setPicker(null) },
         )
         "subs" -> ChoiceDialog(

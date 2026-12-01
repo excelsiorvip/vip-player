@@ -44,6 +44,7 @@ import com.vipplayer.app.data.Channel
 import com.vipplayer.app.data.Playlist
 import com.vipplayer.app.data.SeriesDetails
 import com.vipplayer.app.data.Store
+import com.vipplayer.app.data.trailerUrl
 import kotlinx.coroutines.CancellationException
 
 /** Series details on top, seasons in a row, episodes below with watched marks. */
@@ -101,6 +102,10 @@ fun SeriesScreen(playlist: Playlist, series: Channel) {
                             Spacer(Modifier.height(6.dp))
                             Text(d.info.plot, maxLines = 4, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
                         }
+                        trailerUrl(d.info.trailer)?.let { t ->
+                            Spacer(Modifier.width(12.dp))
+                            TrailerButton(t)
+                        }
                     }
                     Spacer(Modifier.height(8.dp))
                 }
@@ -127,7 +132,7 @@ fun SeriesScreen(playlist: Playlist, series: Channel) {
                         FocusBox(
                             onClick = {
                                 PlayerQueue.set(playlist.id, eps, i, live = false, autoNext = true)
-                                ctx.startActivity(Intent(ctx, PlayerActivity::class.java))
+                                com.vipplayer.app.PlayerLauncher.start(ctx)
                             },
                             padding = PaddingValues(10.dp),
                             modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),

@@ -94,7 +94,7 @@ fun SearchScreen(playlist: Playlist, nav: Nav) {
             r.section == Section.MOVIES && playlist.type == PlaylistType.XTREAM -> nav.push(Route.Movie(playlist, r.channel))
             else -> {
                 PlayerQueue.set(playlist.id, r.list, r.index, live = r.section == Section.LIVE)
-                ctx.startActivity(Intent(ctx, PlayerActivity::class.java))
+                com.vipplayer.app.PlayerLauncher.start(ctx)
             }
         }
     }

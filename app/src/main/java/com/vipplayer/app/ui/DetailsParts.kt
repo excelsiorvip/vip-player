@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -63,4 +64,17 @@ fun ActionButton(
             Text(label, fontWeight = FontWeight.SemiBold)
         }
     }
+}
+
+/** Opens the trailer in YouTube (or any app or browser that can show it). */
+@Composable
+fun TrailerButton(url: String, focus: FocusRequester? = null) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    ActionButton(androidx.compose.material.icons.Icons.Filled.Movie, "Trailer", {
+        try {
+            ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+        } catch (e: android.content.ActivityNotFoundException) {
+            android.widget.Toast.makeText(ctx, "Install YouTube to watch trailers", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }, focus)
 }

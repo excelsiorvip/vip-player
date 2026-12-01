@@ -127,5 +127,13 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         Reminders.rescheduleAll()
         Recordings.afterBoot()
+        if (com.vipplayer.app.data.Store.startOnBoot) {
+            // Android 10+ only allows this when "Display over other apps" is on for VIP Player.
+            runCatching {
+                context.startActivity(
+                    Intent(context, com.vipplayer.app.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+        }
     }
 }

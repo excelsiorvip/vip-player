@@ -121,7 +121,7 @@ fun GuideScreen(playlist: Playlist, startGroup: String?, nav: Nav) {
     fun play(list: List<Channel>, ch: Channel) {
         val i = list.indexOfFirst { it.url == ch.url }.coerceAtLeast(0)
         PlayerQueue.set(playlist.id, list, i, live = true)
-        ctx.startActivity(Intent(ctx, PlayerActivity::class.java))
+        com.vipplayer.app.PlayerLauncher.start(ctx)
     }
 
     Shell(playlist, nav, ShellTab.GUIDE, "TV guide") {
@@ -432,7 +432,7 @@ private fun ProgrammeDialog(playlist: Playlist, ch: Channel, e: EpgEntry, onDism
                             onDismiss()
                             PlayerQueue.set(playlist.id, listOf(ch.copy(name = "${ch.name} · ${e.title}", url = catchup)), 0, live = false)
                             PlayerQueue.catchup = true
-                            ctx.startActivity(Intent(ctx, PlayerActivity::class.java))
+                            com.vipplayer.app.PlayerLauncher.start(ctx)
                         },
                     )
                 }

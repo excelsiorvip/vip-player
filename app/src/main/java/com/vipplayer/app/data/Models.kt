@@ -156,7 +156,18 @@ data class MediaInfo(
     val director: String = "",
     val poster: String = "",
     val backdrop: String = "",
+    /** YouTube video id or link, from the provider. */
+    val trailer: String = "",
 )
+
+/** A YouTube link for [trailer] (an id or a full link), or null. */
+fun trailerUrl(trailer: String): String? {
+    val t = trailer.trim()
+    if (t.isEmpty() || t == "null") return null
+    if (t.startsWith("http")) return t
+    if (!Regex("^[A-Za-z0-9_-]{6,20}$").matches(t)) return null
+    return "https://www.youtube.com/watch?v=$t"
+}
 
 data class SeriesDetails(val info: MediaInfo, val seasons: List<Season>)
 

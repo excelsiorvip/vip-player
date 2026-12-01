@@ -12,6 +12,7 @@ class VipApplication : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         Store.init(this)
+        com.vipplayer.app.ui.VipColors.load()
         com.vipplayer.app.background.Reminders.init(this)
         com.vipplayer.app.background.Recordings.init(this)
     }

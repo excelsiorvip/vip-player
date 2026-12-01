@@ -100,4 +100,13 @@ class CoreLogicTest {
         assertEquals(4 * halfHour, floorHalfHour(4 * halfHour + 1_234))
         assertEquals(4 * halfHour, floorHalfHour(4 * halfHour))
     }
+
+    @Test
+    fun trailerLinks() {
+        assertEquals("https://www.youtube.com/watch?v=dQw4w9WgXcQ", trailerUrl("dQw4w9WgXcQ"))
+        assertEquals("https://youtu.be/x", trailerUrl("https://youtu.be/x"))
+        assertNull(trailerUrl(""))
+        assertNull(trailerUrl("null"))
+        assertNull(trailerUrl("not a valid id!"))
+    }
 }

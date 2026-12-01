@@ -350,6 +350,93 @@ object Store {
         get() = prefs.getString("sub_lang", "") ?: ""
         set(v) = prefs.edit().putString("sub_lang", v).apply()
 
+    /** Subtitle text size in percent of normal (75, 100, 130, 160). */
+    var subtitleSize: Int
+        get() = prefs.getInt("sub_size", 100)
+        set(v) = prefs.edit().putInt("sub_size", v).apply()
+
+    /** "white" | "yellow" | "cyan". */
+    var subtitleColor: String
+        get() = prefs.getString("sub_color", "white") ?: "white"
+        set(v) = prefs.edit().putString("sub_color", v).apply()
+
+    /** Dark box behind subtitles. */
+    var subtitleBackground: Boolean
+        get() = prefs.getBoolean("sub_bg", false)
+        set(v) = prefs.edit().putBoolean("sub_bg", v).apply()
+
+    /** "" = VIP Player, "ask", or a package name (VLC, MX Player). */
+    var externalPlayer: String
+        get() = prefs.getString("ext_player", "") ?: ""
+        set(v) = prefs.edit().putString("ext_player", v).apply()
+
+    /** Open the app when the device starts. */
+    var startOnBoot: Boolean
+        get() = prefs.getBoolean("start_on_boot", false)
+        set(v) = prefs.edit().putBoolean("start_on_boot", v).apply()
+
+    /** Colour theme name, see ui/Theme.kt. */
+    var theme: String
+        get() = prefs.getString("theme", "purple") ?: "purple"
+        set(v) = prefs.edit().putString("theme", v).apply()
+
+    /**
+     * Everything worth keeping, as JSON: playlists (with their logins, so the
+     * file must be kept private), favorites, history, positions, categories
+     * and settings. The list caches are left out; they download again.
+     */
+    fun exportBackup(): String {
+        val o = JSONObject().put("app", "VIP Player").put("format", 1).put("createdAt", System.currentTimeMillis())
+        val pl = JSONArray()
+        playlists().forEach { pl.put(it.toJson()) }
+        o.put("playlists", pl)
+        val p = JSONObject()
+        for ((k, v) in prefs.all) {
+            if (k == "playlists") continue
+            when (v) {
+                is String -> p.put(k, JSONObject().put("t", "s").put("v", v))
+                is Int -> p.put(k, JSONObject().put("t", "i").put("v", v))
+                is Long -> p.put(k, JSONObject().put("t", "l").put("v", v))
+                is Boolean -> p.put(k, JSONObject().put("t", "b").put("v", v))
+                is Float -> p.put(k, JSONObject().put("t", "f").put("v", v.toDouble()))
+                is Set<*> -> p.put(k, JSONObject().put("t", "set").put("v", JSONArray(v.map { it.toString() })))
+            }
+        }
+        o.put("prefs", p)
+        return o.toString()
+    }
+
+    /** Restores [exportBackup] output. Returns the number of playlists restored. */
+    fun importBackup(text: String): Int {
+        val o = JSONObject(text)
+        if (o.optString("app") != "VIP Player") throw IllegalArgumentException("This is not a VIP Player backup file")
+        val p = o.optJSONObject("prefs") ?: JSONObject()
+        val e = prefs.edit()
+        for (k in p.keys()) {
+            val item = p.optJSONObject(k) ?: continue
+            when (item.optString("t")) {
+                "s" -> e.putString(k, item.optString("v"))
+                "i" -> e.putInt(k, item.optInt("v"))
+                "l" -> e.putLong(k, item.optLong("v"))
+                "b" -> e.putBoolean(k, item.optBoolean("v"))
+                "f" -> e.putFloat(k, item.optDouble("v").toFloat())
+                "set" -> {
+                    val a = item.optJSONArray("v") ?: JSONArray()
+                    e.putStringSet(k, (0 until a.length()).map { a.optString(it) }.toSet())
+                }
+            }
+        }
+        e.commit()
+        posCache.clear()
+        val pl = o.optJSONArray("playlists") ?: JSONArray()
+        var n = 0
+        for (i in 0 until pl.length()) {
+            val j = pl.optJSONObject(i) ?: continue
+            runCatching { upsert(Playlist.fromJson(j)) }.onSuccess { n++ }
+        }
+        return n
+    }
+
     /** Refreshes playlists older than the chosen interval, quietly in the background. */
     fun autoRefresh() {
         val hours = autoRefreshHours

@@ -234,9 +234,9 @@ fun LiveScreen(playlist: Playlist, nav: Nav) {
 
     fun fullScreen(list: List<Channel>, ch: Channel) {
         val i = list.indexOfFirst { it.url == ch.url }.coerceAtLeast(0)
-        if (LivePlayer.url == ch.url) LivePlayer.inFullscreen = true else player.stop()
+        if (LivePlayer.url == ch.url && !com.vipplayer.app.PlayerLauncher.usesExternal) LivePlayer.inFullscreen = true else player.stop()
         PlayerQueue.set(playlist.id, list.ifEmpty { listOf(ch) }, if (list.isEmpty()) 0 else i, live = true)
-        ctx.startActivity(Intent(ctx, PlayerActivity::class.java))
+        com.vipplayer.app.PlayerLauncher.start(ctx)
     }
 
     Shell(playlist, nav, ShellTab.LIVE, "Live", onRefresh = { reload++ }) {

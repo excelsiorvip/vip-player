@@ -153,7 +153,7 @@ fun BrowseScreen(playlist: Playlist, section: Section, nav: Nav) {
             nav.push(Route.Movie(playlist, ch))
         } else {
             PlayerQueue.set(playlist.id, list, i, live = section == Section.LIVE)
-            ctx.startActivity(Intent(ctx, PlayerActivity::class.java))
+            com.vipplayer.app.PlayerLauncher.start(ctx)
         }
     }
 

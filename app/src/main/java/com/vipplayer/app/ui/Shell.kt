@@ -57,13 +57,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Dark purple background used by the main browsing screens. */
-val VipGradient = Brush.linearGradient(
-    listOf(Color(0xFF170B2B), Color(0xFF23103A), Color(0xFF341033)),
-    start = Offset(0f, 0f),
-    end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
-)
-
 /** Translucent panel colour on the purple background. */
 val PanelColor = Color(0x33000000)
 val PanelBorder = Color(0x1FFFFFFF)

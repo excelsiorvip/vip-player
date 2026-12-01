@@ -222,7 +222,7 @@ class XtreamClient(server: String, private val username: String, private val pas
         }
         return MediaInfo(
             plot = str("plot", "description"),
-            rating = str("rating"),
+            rating = str("rating").let { r -> r.toDoubleOrNull()?.let { d -> if (d > 0) "%.1f".format(d) else "" } ?: r },
             year = str("releasedate", "releaseDate", "release_date", "year").take(4),
             genre = str("genre"),
             duration = str("duration"),
@@ -230,6 +230,7 @@ class XtreamClient(server: String, private val username: String, private val pas
             director = str("director"),
             poster = str("movie_image", "cover_big", "cover"),
             backdrop = if (backdrop == "null") "" else backdrop,
+            trailer = str("youtube_trailer", "trailer"),
         )
     }
 

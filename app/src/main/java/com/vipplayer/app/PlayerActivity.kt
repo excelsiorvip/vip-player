@@ -8,6 +8,10 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.util.Rational
+import androidx.media3.common.text.CueGroup
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.ui.CaptionStyleCompat
+import androidx.media3.ui.SubtitleView
 import androidx.annotation.RequiresApi
 import android.os.Bundle
 import android.os.Handler
@@ -236,6 +240,20 @@ class PlayerActivity : ComponentActivity() {
             clock = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
             // Save the position of movies/episodes every 5 seconds.
             if (++tickCount % 10 == 0 && player.isPlaying) saveProgress()
+            if (showStats && tickCount % 2 == 0) stats = readStats()
+            val sa = sleepAt
+            if (sa > 0) {
+                val left = sa - System.currentTimeMillis()
+                if (left <= 0) {
+                    sleepAt = 0
+                    Toast.makeText(this@PlayerActivity, "Sleep timer: stopped", Toast.LENGTH_LONG).show()
+                    finish()
+                    return
+                }
+                sleepLeft = "${(left + 59_999) / 60_000} min"
+            } else {
+                sleepLeft = ""
+            }
             handler.postDelayed(this, 500)
         }
     }
@@ -271,6 +289,8 @@ class PlayerActivity : ComponentActivity() {
             player = PlayerFactory.create(this)
         }
         player.addListener(listener)
+        player.addAnalyticsListener(analytics)
+        subtitles = SubtitleView(this).also { applySubtitleStyle(it) }
         buffering = player.playbackState != Player.STATE_READY
 
         playerView = PlayerView(this).apply {
@@ -286,9 +306,112 @@ class PlayerActivity : ComponentActivity() {
             }
         }
 
+        // Our own subtitle layer, so subtitles can be styled and delayed.
+        playerView.subtitleView?.visibility = android.view.View.GONE
+
         setContent { VipTheme { Screen() } }
         open(reuse = borrowed)
         handler.post(tick)
+    }
+
+    // ---------------------------------------------------------------- extras
+
+    private var showStats by mutableStateOf(false)
+    private var stats by mutableStateOf("")
+    private var sleepAt = 0L
+    private var sleepLeft by mutableStateOf("")
+    private var subtitleDelay = 0L
+    private var bandwidth = 0L
+    private var dropped = 0
+    private lateinit var subtitles: SubtitleView
+
+    private val analytics = object : AnalyticsListener {
+        override fun onBandwidthEstimate(eventTime: AnalyticsListener.EventTime, totalLoadTimeMs: Int, totalBytesLoaded: Long, bitrateEstimate: Long) {
+            bandwidth = bitrateEstimate
+        }
+
+        override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
+            dropped += droppedFrames
+        }
+
+        override fun onCues(eventTime: AnalyticsListener.EventTime, cueGroup: CueGroup) {
+            val cues = cueGroup.cues
+            if (subtitleDelay <= 0) {
+                subtitles.setCues(cues)
+            } else {
+                handler.postDelayed({ subtitles.setCues(cues) }, subtitleDelay)
+            }
+        }
+    }
+
+    private fun mbps(bits: Long) = if (bits > 0) "%.1f Mb/s".format(bits / 1_000_000.0) else "?"
+
+    private fun readStats(): String {
+        val v = player.videoFormat
+        val a = player.audioFormat
+        val vs = player.videoSize
+        val lines = ArrayList<String>()
+        if (v != null) {
+            val fps = if (v.frameRate > 0) " · %.0f fps".format(v.frameRate) else ""
+            val br = if (v.bitrate > 0) " · ${mbps(v.bitrate.toLong())}" else ""
+            lines.add("Video: ${v.codecs ?: v.sampleMimeType?.substringAfter('/') ?: "?"} · ${vs.width}×${vs.height}$fps$br")
+        }
+        if (a != null) {
+            val ch = if (a.channelCount > 0) " · ${a.channelCount} ch" else ""
+            val hz = if (a.sampleRate > 0) " · ${a.sampleRate / 1000} kHz" else ""
+            lines.add("Audio: ${a.codecs ?: a.sampleMimeType?.substringAfter('/') ?: "?"}$ch$hz${a.language?.let { " · $it" } ?: ""}")
+        }
+        lines.add("Connection: ${mbps(bandwidth)} · Buffer: %.1f s".format(player.totalBufferedDuration / 1000.0))
+        lines.add("Dropped frames: $dropped")
+        return lines.joinToString("\n")
+    }
+
+    private fun applySubtitleStyle(view: SubtitleView) {
+        val fg = when (Store.subtitleColor) {
+            "yellow" -> AndroidColor.YELLOW
+            "cyan" -> AndroidColor.CYAN
+            else -> AndroidColor.WHITE
+        }
+        val bg = if (Store.subtitleBackground) 0xAA000000.toInt() else AndroidColor.TRANSPARENT
+        view.setApplyEmbeddedStyles(false)
+        view.setApplyEmbeddedFontSizes(false)
+        view.setStyle(CaptionStyleCompat(fg, bg, AndroidColor.TRANSPARENT, CaptionStyleCompat.EDGE_TYPE_OUTLINE, AndroidColor.BLACK, null))
+        view.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * Store.subtitleSize / 100f)
+    }
+
+    private fun choose(title: String, labels: List<String>, current: Int, onPick: (Int) -> Unit) {
+        handler.removeCallbacks(hideOverlay)
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(title)
+            .setSingleChoiceItems(labels.toTypedArray(), current) { d, which ->
+                onPick(which)
+                d.dismiss()
+            }
+            .setOnDismissListener { showOverlay() }
+            .show()
+    }
+
+    private fun speedDialog() {
+        val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+        val cur = speeds.indexOfFirst { abs(it - player.playbackParameters.speed) < 0.01f }
+        choose("Playback speed", speeds.map { if (it == 1f) "Normal" else "${it}×" }, cur) { player.setPlaybackSpeed(speeds[it]) }
+    }
+
+    private fun sleepDialog() {
+        val mins = listOf(0, 15, 30, 45, 60, 90, 120)
+        choose("Sleep timer", mins.map { if (it == 0) "Off" else "$it minutes" }, -1) {
+            sleepAt = if (mins[it] == 0) 0 else System.currentTimeMillis() + mins[it] * 60_000L
+            Toast.makeText(this, if (mins[it] == 0) "Sleep timer off" else "The player will stop in ${mins[it]} minutes", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun subtitleDelayDialog() {
+        val delays = listOf(0L, 250L, 500L, 1_000L, 1_500L, 2_000L, 3_000L, 5_000L)
+        choose(
+            "Subtitles later by",
+            delays.map { if (it == 0L) "No delay" else "+" + (it / 1000.0).toString().removeSuffix(".0") + " s" },
+            delays.indexOf(subtitleDelay),
+        ) { subtitleDelay = delays[it] }
     }
 
     /** Using the live preview's player (see [LivePlayer]). */
@@ -539,6 +662,15 @@ class PlayerActivity : ComponentActivity() {
                 },
             )
         }
+        items.add("Subtitle delay" to { subtitleDelayDialog() })
+        if (!live || PlayerQueue.catchup) items.add("Playback speed" to { speedDialog() })
+        items.add((if (sleepAt > 0) "Sleep timer ($sleepLeft left)" else "Sleep timer") to { sleepDialog() })
+        items.add(
+            (if (showStats) "Hide stream info" else "Show stream info") to {
+                showStats = !showStats
+                if (showStats) stats = readStats()
+            },
+        )
         if (canPip) items.add("Picture-in-picture" to { enterPip() })
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle(ch.name)
@@ -707,6 +839,7 @@ class PlayerActivity : ComponentActivity() {
         handler.removeCallbacksAndMessages(null)
         if (::player.isInitialized) {
             player.removeListener(listener)
+            player.removeAnalyticsListener(analytics)
             if (borrowed) {
                 playerView.player = null
                 LivePlayer.setFullQuality(false)
@@ -723,6 +856,16 @@ class PlayerActivity : ComponentActivity() {
     private fun Screen() {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             AndroidView(factory = { playerView }, modifier = Modifier.fillMaxSize())
+            AndroidView(factory = { subtitles }, modifier = Modifier.fillMaxSize())
+            if (showStats && !inPip) {
+                Text(
+                    stats,
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    modifier = Modifier.align(Alignment.TopStart).padding(16.dp)
+                        .background(Color(0xB3000000), RoundedCornerShape(8.dp)).padding(10.dp),
+                )
+            }
             Box(
                 Modifier.fillMaxSize()
                     .pointerInput(Unit) {
@@ -841,7 +984,7 @@ class PlayerActivity : ComponentActivity() {
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    if (live) "${ch.group}  ·  $clock" else ch.group,
+                    (if (live) "${ch.group}  ·  $clock" else ch.group) + (if (sleepLeft.isNotEmpty()) "  ·  Sleep in $sleepLeft" else ""),
                     color = Color.White.copy(alpha = 0.6f),
                     maxLines = 1,
                 )

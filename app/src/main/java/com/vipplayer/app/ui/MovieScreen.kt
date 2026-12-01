@@ -40,6 +40,11 @@ import com.vipplayer.app.data.Channel
 import com.vipplayer.app.data.MediaInfo
 import com.vipplayer.app.data.Playlist
 import com.vipplayer.app.data.Store
+import com.vipplayer.app.data.trailerUrl
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 
 /** Movie details: poster, plot, rating, year, genre, and Play / Resume. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -60,7 +65,7 @@ fun MovieScreen(playlist: Playlist, movie: Channel) {
 
     fun play(fromStart: Boolean) {
         PlayerQueue.set(playlist.id, listOf(movie), 0, live = false, fromStart = fromStart)
-        ctx.startActivity(Intent(ctx, PlayerActivity::class.java))
+        com.vipplayer.app.PlayerLauncher.start(ctx)
     }
 
     val details: @Composable () -> Unit = {
@@ -80,6 +85,7 @@ fun MovieScreen(playlist: Playlist, movie: Channel) {
                 } else {
                     ActionButton(Icons.Filled.PlayArrow, "Play", { play(true) }, first, primary = true)
                 }
+                trailerUrl(info.trailer)?.let { TrailerButton(it) }
                 ActionButton(
                     if (fav) Icons.Filled.Star else Icons.Filled.StarBorder,
                     if (fav) "In favorites" else "Add to favorites",
@@ -99,13 +105,33 @@ fun MovieScreen(playlist: Playlist, movie: Channel) {
                 Text("Director: ${info.director}", color = VipColors.TextDim, fontSize = 13.sp)
             }
             if (info.cast.isNotEmpty()) {
-                Spacer(Modifier.height(4.dp))
-                Text("Cast: ${info.cast}", color = VipColors.TextDim, fontSize = 13.sp)
+                Spacer(Modifier.height(14.dp))
+                Text("Cast", fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    info.cast.split(',').map { it.trim() }.filter { it.isNotEmpty() }.take(12).forEach { name ->
+                        Text(
+                            name,
+                            fontSize = 13.sp,
+                            modifier = Modifier.background(PanelColor, RoundedCornerShape(14.dp)).padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
+                    }
+                }
             }
         }
     }
 
     val poster = info.poster.ifEmpty { movie.logo }
+    // The provider's backdrop, dimmed behind the details.
+    if (info.backdrop.startsWith("http")) {
+        AsyncImage(
+            model = info.backdrop,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            alpha = 0.22f,
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
     if (wide) {
         Row(Modifier.fillMaxSize().padding(28.dp)) {
             PosterImage(poster, 220.dp)
