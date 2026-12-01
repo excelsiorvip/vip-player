@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Vip" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/vip_bg</item>
+        <item name="android:statusBarColor">@color/vip_bg</item>
+        <item name="android:navigationBarColor">@color/vip_bg</item>
+        <item name="android:colorAccent">@color/vip_accent</item>
+    </style>
+
+    <style name="Theme.Vip.Player">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowFullscreen">true</item>
+    </style>
+</resources>

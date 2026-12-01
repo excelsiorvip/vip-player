@@ -1,0 +1,330 @@
+package com.vipplayer.app.ui
+
+import android.content.Intent
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import coil.compose.AsyncImage
+import com.vipplayer.app.Nav
+import com.vipplayer.app.PlayerActivity
+import com.vipplayer.app.PlayerQueue
+import com.vipplayer.app.Route
+import com.vipplayer.app.data.Channel
+import com.vipplayer.app.data.ChannelData
+import com.vipplayer.app.data.Playlist
+import com.vipplayer.app.data.Section
+import com.vipplayer.app.data.Store
+import kotlinx.coroutines.CancellationException
+
+private const val ALL = "\u0000all"
+private const val FAV = "\u0000fav"
+private const val RECENT = "\u0000recent"
+
+@Composable
+fun BrowseScreen(playlist: Playlist, section: Section, nav: Nav) {
+    val ctx = LocalContext.current
+    var data by remember { mutableStateOf(Store.cached(playlist.id, section)) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var reload by remember { mutableIntStateOf(0) }
+    LaunchedEffect(reload) {
+        if (data != null && reload == 0) return@LaunchedEffect
+        error = null
+        if (reload > 0) data = null
+        try {
+            data = Store.load(playlist, section, refresh = reload > 0)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = e.message ?: e.toString()
+        }
+    }
+    var category by rememberSaveable { mutableStateOf<String?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var favs by remember { mutableStateOf(Store.favorites(playlist.id)) }
+    var recent by remember { mutableStateOf(Store.recent(playlist.id)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        favs = Store.favorites(playlist.id)
+        recent = Store.recent(playlist.id)
+    }
+    val wide = LocalConfiguration.current.screenWidthDp >= 720
+    BackHandler(enabled = !wide && category != null) {
+        category = null
+        query = ""
+    }
+
+    fun label(c: String) = when (c) {
+        ALL -> if (section == Section.LIVE) "All channels" else "All ${section.label.lowercase()}"
+        FAV -> "Favorites"
+        RECENT -> "Recently watched"
+        else -> c
+    }
+
+    fun open(list: List<Channel>, i: Int) {
+        val ch = list[i]
+        if (ch.isSeriesRef) {
+            nav.push(Route.Series(playlist, ch))
+        } else {
+            PlayerQueue.set(playlist.id, list, i, live = section == Section.LIVE)
+            ctx.startActivity(Intent(ctx, PlayerActivity::class.java))
+        }
+    }
+
+    fun toggleFav(ch: Channel) {
+        val added = Store.toggleFavorite(playlist.id, ch.url)
+        favs = Store.favorites(playlist.id)
+        Toast.makeText(ctx, if (added) "Added to favorites" else "Removed from favorites", Toast.LENGTH_SHORT).show()
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        val cat = category
+        TopBar(if (!wide && cat != null) label(cat) else "${playlist.name} · ${section.label}") {
+            FocusBox(onClick = { reload++ }, padding = PaddingValues(8.dp)) {
+                Icon(Icons.Filled.Refresh, "Update")
+            }
+        }
+        val d = data
+        val err = error
+        when {
+            err != null -> ErrorView(err) { reload++ }
+            d == null -> Loading()
+            wide -> Row(Modifier.fillMaxSize()) {
+                CategoryPane(
+                    d, cat ?: ALL, ::label, favs.size, recent.size,
+                    onPick = { category = it },
+                    preview = true,
+                    modifier = Modifier.width(300.dp).fillMaxHeight(),
+                )
+                Box(Modifier.width(1.dp).fillMaxHeight().background(VipColors.SurfaceHigh))
+                ItemsPane(d, section, cat ?: ALL, query, { query = it }, favs, recent, ::open, ::toggleFav, Modifier.weight(1f))
+            }
+            cat == null -> CategoryPane(
+                d, null, ::label, favs.size, recent.size,
+                onPick = { category = it },
+                preview = false,
+                modifier = Modifier.fillMaxSize(),
+            )
+            else -> ItemsPane(d, section, cat, query, { query = it }, favs, recent, ::open, ::toggleFav, Modifier.fillMaxSize())
+        }
+    }
+}
+
+@Composable
+private fun ErrorView(message: String, retry: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    AutoFocus(focus)
+    Column(
+        Modifier.fillMaxSize().padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(Icons.Filled.ErrorOutline, null, tint = VipColors.TextDim, modifier = Modifier.size(48.dp))
+        Spacer(Modifier.height(12.dp))
+        Text("Could not load: $message", textAlign = TextAlign.Center)
+        Spacer(Modifier.height(16.dp))
+        FocusBox(onClick = retry, focusRequester = focus, background = VipColors.SurfaceHigh) { Text("Try again") }
+    }
+}
+
+@Composable
+private fun CategoryPane(
+    d: ChannelData,
+    selected: String?,
+    label: (String) -> String,
+    favCount: Int,
+    recentCount: Int,
+    onPick: (String) -> Unit,
+    preview: Boolean,
+    modifier: Modifier,
+) {
+    val cats = remember(d) { listOf(ALL, FAV, RECENT) + d.groups }
+    val first = remember { FocusRequester() }
+    AutoFocus(first)
+    LazyColumn(modifier, contentPadding = PaddingValues(8.dp)) {
+        itemsIndexed(cats, key = { _, c -> c }) { i, c ->
+            FocusBox(
+                onClick = { onPick(c) },
+                onFocused = if (preview) ({ onPick(c) }) else null,
+                selected = c == selected,
+                focusRequester = if (i == 0) first else null,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (c == FAV) Icon(Icons.Filled.Star, null, Modifier.size(18.dp).padding(end = 2.dp))
+                    if (c == RECENT) Icon(Icons.Filled.History, null, Modifier.size(18.dp).padding(end = 2.dp))
+                    if (c == FAV || c == RECENT) Spacer(Modifier.width(8.dp))
+                    Text(label(c), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    val n = when (c) {
+                        ALL -> d.channels.size
+                        FAV -> favCount
+                        RECENT -> recentCount
+                        else -> d.byGroup[c]?.size ?: 0
+                    }
+                    Text("$n", fontSize = 12.sp, color = VipColors.TextDim)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ItemsPane(
+    d: ChannelData,
+    section: Section,
+    cat: String,
+    query: String,
+    onQuery: (String) -> Unit,
+    favs: Set<String>,
+    recent: List<String>,
+    open: (List<Channel>, Int) -> Unit,
+    toggleFav: (Channel) -> Unit,
+    modifier: Modifier,
+) {
+    val items = remember(d, cat, query, favs, recent) {
+        val base = when (cat) {
+            ALL -> d.channels
+            FAV -> d.channels.filter { it.url in favs }
+            RECENT -> {
+                val byUrl = d.channels.associateBy { it.url }
+                recent.mapNotNull { byUrl[it] }
+            }
+            else -> d.byGroup[cat] ?: emptyList()
+        }
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) base else base.filter { it.name.lowercase().contains(q) }
+    }
+    Column(modifier) {
+        TvTextField(
+            query, onQuery, "Search",
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            leadingIcon = { Icon(Icons.Filled.Search, null) },
+        )
+        if (items.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("Nothing here", color = VipColors.TextDim)
+            }
+        } else key(cat) {
+            if (section == Section.LIVE) {
+                LazyColumn(state = rememberLazyListState(), contentPadding = PaddingValues(8.dp)) {
+                    itemsIndexed(items) { i, ch ->
+                        FocusBox(
+                            onClick = { open(items, i) },
+                            onLongClick = { toggleFav(ch) },
+                            padding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.fillMaxWidth().height(60.dp).padding(vertical = 2.dp),
+                        ) {
+                            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("${i + 1}", fontSize = 12.sp, color = VipColors.TextDim, modifier = Modifier.width(44.dp))
+                                Logo(ch.logo, ch.name, 40.dp)
+                                Spacer(Modifier.width(12.dp))
+                                Text(ch.name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                if (ch.url in favs) Icon(Icons.Filled.Star, null, tint = VipColors.Accent, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(130.dp),
+                    state = rememberLazyGridState(),
+                    contentPadding = PaddingValues(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    itemsIndexed(items) { i, ch ->
+                        FocusBox(
+                            onClick = { open(items, i) },
+                            onLongClick = { toggleFav(ch) },
+                            padding = PaddingValues(4.dp),
+                        ) {
+                            Column {
+                                Box(
+                                    Modifier.fillMaxWidth().aspectRatio(2f / 3f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(VipColors.SurfaceHigh),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        ch.name,
+                                        fontSize = 12.sp,
+                                        color = VipColors.TextDim,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 4,
+                                        modifier = Modifier.padding(8.dp),
+                                    )
+                                    if (ch.logo.startsWith("http")) {
+                                        AsyncImage(
+                                            model = ch.logo,
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
+                                    if (ch.url in favs) {
+                                        Icon(
+                                            Icons.Filled.Star, null, tint = VipColors.Accent,
+                                            modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(18.dp),
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(4.dp))
+                                Text(ch.name, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

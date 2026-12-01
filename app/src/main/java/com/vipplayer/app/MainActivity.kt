@@ -1,0 +1,71 @@
+package com.vipplayer.app
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Modifier
+import com.vipplayer.app.data.Channel
+import com.vipplayer.app.data.Playlist
+import com.vipplayer.app.data.Section
+import com.vipplayer.app.ui.AddPlaylistScreen
+import com.vipplayer.app.ui.BrowseScreen
+import com.vipplayer.app.ui.DashboardScreen
+import com.vipplayer.app.ui.HomeScreen
+import com.vipplayer.app.ui.SeriesScreen
+import com.vipplayer.app.ui.VipColors
+import com.vipplayer.app.ui.VipTheme
+
+sealed interface Route {
+    data object Home : Route
+    data class Add(val edit: Playlist?) : Route
+    data class Dashboard(val playlist: Playlist) : Route
+    data class Browse(val playlist: Playlist, val section: Section) : Route
+    data class Series(val playlist: Playlist, val series: Channel) : Route
+}
+
+class Nav(val push: (Route) -> Unit, val pop: () -> Unit)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { VipTheme { AppRoot() } }
+    }
+}
+
+@Composable
+private fun AppRoot() {
+    val stack = remember { mutableStateListOf<Route>(Route.Home) }
+    val holder = rememberSaveableStateHolder()
+    val nav = remember {
+        Nav(
+            push = { stack.add(it) },
+            pop = {
+                if (stack.size > 1) {
+                    val depth = stack.size
+                    stack.removeAt(stack.lastIndex)
+                    holder.removeState(depth)
+                }
+            },
+        )
+    }
+    BackHandler(enabled = stack.size > 1) { nav.pop() }
+    Surface(Modifier.fillMaxSize(), color = VipColors.Bg) {
+        val top = stack[stack.lastIndex]
+        holder.SaveableStateProvider(stack.size) {
+            when (top) {
+                Route.Home -> HomeScreen(nav)
+                is Route.Add -> AddPlaylistScreen(top.edit, nav)
+                is Route.Dashboard -> DashboardScreen(top.playlist, nav)
+                is Route.Browse -> BrowseScreen(top.playlist, top.section, nav)
+                is Route.Series -> SeriesScreen(top.playlist, top.series)
+            }
+        }
+    }
+}

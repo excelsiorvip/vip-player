@@ -1,0 +1,209 @@
+package com.vipplayer.app.ui
+
+import android.widget.Toast
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.vipplayer.app.Nav
+import com.vipplayer.app.Route
+import com.vipplayer.app.data.APP_NAME
+import com.vipplayer.app.data.Playlist
+import com.vipplayer.app.data.PlaylistType
+import com.vipplayer.app.data.Section
+import com.vipplayer.app.data.Store
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+@Composable
+fun HomeScreen(nav: Nav) {
+    var playlists by remember { mutableStateOf(Store.playlists()) }
+    var menuFor by remember { mutableStateOf<Playlist?>(null) }
+    val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
+    val first = remember { FocusRequester() }
+    AutoFocus(first)
+
+    Column(Modifier.fillMaxSize().padding(24.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.PlayCircle, null, tint = VipColors.Accent, modifier = Modifier.size(34.dp))
+            Spacer(Modifier.width(10.dp))
+            Text(APP_NAME, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+        }
+        Spacer(Modifier.height(20.dp))
+        if (playlists.isEmpty()) {
+            Column(
+                Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Icon(Icons.Filled.LiveTv, null, tint = VipColors.TextDim, modifier = Modifier.size(72.dp))
+                Spacer(Modifier.height(16.dp))
+                Text("No playlists yet", fontSize = 18.sp)
+                Spacer(Modifier.height(6.dp))
+                Text("Add an M3U link or an Xtream Codes login to start.", color = VipColors.TextDim)
+                Spacer(Modifier.height(24.dp))
+                FocusBox(
+                    onClick = { nav.push(Route.Add(null)) },
+                    focusRequester = first,
+                    background = VipColors.SurfaceHigh,
+                    padding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Add, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Add playlist", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                itemsIndexed(playlists, key = { _, p -> p.id }) { i, p ->
+                    FocusBox(
+                        onClick = { nav.push(Route.Dashboard(p)) },
+                        onLongClick = { menuFor = p },
+                        focusRequester = if (i == 0) first else null,
+                        background = VipColors.Surface,
+                        shape = RoundedCornerShape(14.dp),
+                        padding = PaddingValues(16.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                if (p.type == PlaylistType.XTREAM) Icons.Filled.Dns else Icons.AutoMirrored.Filled.PlaylistPlay,
+                                null,
+                                modifier = Modifier.size(32.dp),
+                            )
+                            Spacer(Modifier.width(16.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(p.name, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                                Spacer(Modifier.height(4.dp))
+                                val kind = if (p.type == PlaylistType.XTREAM) "Xtream" else "M3U"
+                                val count = if (p.channelCount < 0) "not loaded yet" else "${p.channelCount} channels"
+                                Text("$kind · $count", fontSize = 13.sp, color = VipColors.TextDim)
+                            }
+                            FocusBox(onClick = { menuFor = p }, padding = PaddingValues(8.dp)) {
+                                Icon(Icons.Filled.MoreVert, "Options")
+                            }
+                        }
+                    }
+                }
+                item {
+                    FocusBox(
+                        onClick = { nav.push(Route.Add(null)) },
+                        padding = PaddingValues(16.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.Add, null)
+                            Spacer(Modifier.width(12.dp))
+                            Text("Add playlist")
+                        }
+                    }
+                }
+                item {
+                    Text(
+                        "Tip: long-press a playlist, or press Menu on a remote, for options.",
+                        fontSize = 12.sp,
+                        color = VipColors.TextDim,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            }
+        }
+    }
+
+    menuFor?.let { p ->
+        val close = { menuFor = null }
+        AlertDialog(
+            onDismissRequest = close,
+            confirmButton = {},
+            containerColor = VipColors.Surface,
+            title = { Text(p.name) },
+            text = {
+                val firstItem = remember { FocusRequester() }
+                AutoFocus(firstItem)
+                Column {
+                    MenuItem(Icons.Filled.Refresh, "Update playlist now", firstItem) {
+                        close()
+                        Toast.makeText(ctx, "Updating…", Toast.LENGTH_SHORT).show()
+                        scope.launch {
+                            try {
+                                val d = Store.load(p, Section.LIVE, refresh = true)
+                                Store.prefetch(p)
+                                Toast.makeText(ctx, "Updated: ${d.channels.size} channels", Toast.LENGTH_SHORT).show()
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Toast.makeText(ctx, "Update failed: ${e.message}", Toast.LENGTH_LONG).show()
+                            }
+                            playlists = Store.playlists()
+                        }
+                    }
+                    MenuItem(Icons.Filled.Edit, "Edit") {
+                        close()
+                        nav.push(Route.Add(p))
+                    }
+                    MenuItem(Icons.Filled.Delete, "Delete") {
+                        close()
+                        Store.delete(p.id)
+                        playlists = Store.playlists()
+                    }
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun MenuItem(icon: ImageVector, label: String, focus: FocusRequester? = null, onClick: () -> Unit) {
+    FocusBox(
+        onClick = onClick,
+        focusRequester = focus,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        padding = PaddingValues(14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null)
+            Spacer(Modifier.width(16.dp))
+            Text(label)
+        }
+    }
+}
