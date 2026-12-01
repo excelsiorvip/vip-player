@@ -57,6 +57,11 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import com.vipplayer.app.Nav
 import com.vipplayer.app.PlayerActivity
 import com.vipplayer.app.PlayerQueue
@@ -99,6 +104,14 @@ fun BrowseScreen(playlist: Playlist, section: Section, nav: Nav) {
         recent = Store.recent(playlist.id)
     }
     val wide = LocalConfiguration.current.screenWidthDp >= 720
+    // Moving the remote over categories previews them, after a short pause so
+    // that holding the key down stays smooth.
+    var previewCat by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(previewCat) {
+        val c = previewCat ?: return@LaunchedEffect
+        delay(180)
+        category = c
+    }
     BackHandler(enabled = !wide && category != null) {
         category = null
         query = ""
@@ -143,7 +156,7 @@ fun BrowseScreen(playlist: Playlist, section: Section, nav: Nav) {
                 CategoryPane(
                     d, cat ?: ALL, ::label, favs.size, recent.size,
                     onPick = { category = it },
-                    preview = true,
+                    onPreview = { previewCat = it },
                     modifier = Modifier.width(300.dp).fillMaxHeight(),
                 )
                 Box(Modifier.width(1.dp).fillMaxHeight().background(VipColors.SurfaceHigh))
@@ -152,7 +165,7 @@ fun BrowseScreen(playlist: Playlist, section: Section, nav: Nav) {
             cat == null -> CategoryPane(
                 d, null, ::label, favs.size, recent.size,
                 onPick = { category = it },
-                preview = false,
+                onPreview = null,
                 modifier = Modifier.fillMaxSize(),
             )
             else -> ItemsPane(d, section, cat, query, { query = it }, favs, recent, ::open, ::toggleFav, Modifier.fillMaxSize())
@@ -185,7 +198,7 @@ private fun CategoryPane(
     favCount: Int,
     recentCount: Int,
     onPick: (String) -> Unit,
-    preview: Boolean,
+    onPreview: ((String) -> Unit)?,
     modifier: Modifier,
 ) {
     val cats = remember(d) { listOf(ALL, FAV, RECENT) + d.groups }
@@ -195,7 +208,7 @@ private fun CategoryPane(
         itemsIndexed(cats, key = { _, c -> c }) { i, c ->
             FocusBox(
                 onClick = { onPick(c) },
-                onFocused = if (preview) ({ onPick(c) }) else null,
+                onFocused = onPreview?.let { f -> { f(c) } },
                 selected = c == selected,
                 focusRequester = if (i == 0) first else null,
                 modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
@@ -231,19 +244,37 @@ private fun ItemsPane(
     toggleFav: (Channel) -> Unit,
     modifier: Modifier,
 ) {
-    val items = remember(d, cat, query, favs, recent) {
-        val base = when (cat) {
-            ALL -> d.channels
-            FAV -> d.channels.filter { it.url in favs }
-            RECENT -> {
-                val byUrl = d.channels.associateBy { it.url }
-                recent.mapNotNull { byUrl[it] }
-            }
-            else -> d.byGroup[cat] ?: emptyList()
-        }
-        val q = query.trim().lowercase()
-        if (q.isEmpty()) base else base.filter { it.name.lowercase().contains(q) }
+    // Plain categories are shown instantly (no copying). Search, Favorites and
+    // Recent are computed off the screen thread; typing is debounced.
+    val q = query.trim().lowercase()
+    val direct: List<Channel>? = if (q.isEmpty() && cat != FAV && cat != RECENT) {
+        if (cat == ALL) d.channels else d.byGroup[cat] ?: emptyList()
+    } else {
+        null
     }
+    var computed by remember { mutableStateOf<List<Channel>>(emptyList()) }
+    LaunchedEffect(d, cat, q, favs, recent) {
+        if (direct != null) return@LaunchedEffect
+        if (q.isNotEmpty()) delay(250)
+        computed = withContext(Dispatchers.Default) {
+            val base = when (cat) {
+                ALL -> d.channels
+                FAV -> d.channels.filter { it.url in favs }
+                RECENT -> {
+                    val byUrl = HashMap<String, Channel>(d.channels.size * 2)
+                    for (c in d.channels) byUrl.putIfAbsent(c.url, c)
+                    recent.mapNotNull { byUrl[it] }
+                }
+                else -> d.byGroup[cat] ?: emptyList()
+            }
+            if (q.isEmpty()) base else base.filter { it.name.contains(q, ignoreCase = true) }
+        }
+    }
+    val items = direct ?: computed
+    val ctx = LocalContext.current
+    val density = LocalDensity.current
+    val posterW = with(density) { 140.dp.roundToPx() }
+    val posterH = posterW * 3 / 2
     Column(modifier) {
         TvTextField(
             query, onQuery, "Search",
@@ -257,7 +288,7 @@ private fun ItemsPane(
         } else key(cat) {
             if (section == Section.LIVE) {
                 LazyColumn(state = rememberLazyListState(), contentPadding = PaddingValues(8.dp)) {
-                    itemsIndexed(items) { i, ch ->
+                    itemsIndexed(items, contentType = { _, _ -> "channel" }) { i, ch ->
                         FocusBox(
                             onClick = { open(items, i) },
                             onLongClick = { toggleFav(ch) },
@@ -282,7 +313,7 @@ private fun ItemsPane(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    itemsIndexed(items) { i, ch ->
+                    itemsIndexed(items, contentType = { _, _ -> "poster" }) { i, ch ->
                         FocusBox(
                             onClick = { open(items, i) },
                             onLongClick = { toggleFav(ch) },
@@ -304,8 +335,11 @@ private fun ItemsPane(
                                         modifier = Modifier.padding(8.dp),
                                     )
                                     if (ch.logo.startsWith("http")) {
+                                        val request = remember(ch.logo) {
+                                            ImageRequest.Builder(ctx).data(ch.logo).size(posterW, posterH).crossfade(false).build()
+                                        }
                                         AsyncImage(
-                                            model = ch.logo,
+                                            model = request,
                                             contentDescription = null,
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier.fillMaxSize(),

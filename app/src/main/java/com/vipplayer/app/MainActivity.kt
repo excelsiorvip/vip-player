@@ -19,6 +19,7 @@ import com.vipplayer.app.ui.BrowseScreen
 import com.vipplayer.app.ui.DashboardScreen
 import com.vipplayer.app.ui.HomeScreen
 import com.vipplayer.app.ui.SeriesScreen
+import com.vipplayer.app.ui.TvScrolling
 import com.vipplayer.app.ui.VipColors
 import com.vipplayer.app.ui.VipTheme
 
@@ -35,7 +36,7 @@ class Nav(val push: (Route) -> Unit, val pop: () -> Unit)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { VipTheme { AppRoot() } }
+        setContent { VipTheme { TvScrolling { AppRoot() } } }
     }
 }
 

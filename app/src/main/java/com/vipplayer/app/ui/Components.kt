@@ -1,10 +1,13 @@
 package com.vipplayer.app.ui
 
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -35,6 +38,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.key.Key
@@ -54,6 +58,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.delay
 
 /**
@@ -75,10 +82,8 @@ fun FocusBox(
     padding: PaddingValues = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
     content: @Composable BoxScope.(focused: Boolean) -> Unit,
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
+    var focused by remember { mutableStateOf(false) }
     val currentOnFocused by rememberUpdatedState(onFocused)
-    LaunchedEffect(focused) { if (focused) currentOnFocused?.invoke() }
     val bg = when {
         focused -> VipColors.Accent
         selected -> VipColors.AccentSoft
@@ -97,8 +102,14 @@ fun FocusBox(
                     false
                 }
             }
+            .onFocusChanged {
+                if (it.isFocused != focused) {
+                    focused = it.isFocused
+                    if (it.isFocused) currentOnFocused?.invoke()
+                }
+            }
             .combinedClickable(
-                interactionSource = interaction,
+                interactionSource = null,
                 indication = null,
                 onLongClick = onLongClick,
                 onClick = onClick,
@@ -139,8 +150,13 @@ fun Logo(url: String, name: String, size: Dp, modifier: Modifier = Modifier) {
             )
         }
         if (url.startsWith("http")) {
+            val px = with(LocalDensity.current) { size.roundToPx() }
+            val ctx = LocalContext.current
+            val request = remember(url, px) {
+                ImageRequest.Builder(ctx).data(url).size(px).crossfade(false).build()
+            }
             AsyncImage(
-                model = url,
+                model = request,
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
                 onSuccess = { loaded = true },
@@ -214,4 +230,36 @@ fun TvTextField(
             cursorColor = VipColors.Accent,
         ),
     )
+}
+
+
+/**
+ * Scrolling for D-pad focus: keeps the focused row away from the edges (so the
+ * next rows are visible) and scrolls with a short, fast animation instead of
+ * the slow default, which lags when a remote key is held down.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+val TvScrollSpec = object : BringIntoViewSpec {
+    @Suppress("OVERRIDE_DEPRECATION")
+    override val scrollAnimationSpec: AnimationSpec<Float> = tween(durationMillis = 90, easing = LinearEasing)
+
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        val leading = containerSize * 0.3f
+        val trailing = containerSize * 0.7f
+        return when {
+            size >= containerSize -> offset
+            offset < leading -> offset - leading
+            offset + size > trailing -> offset + size - trailing
+            else -> 0f
+        }.let { d ->
+            // Never scroll past what is needed to show the item fully.
+            if (offset - d < 0f) offset else if (offset + size - d > containerSize) offset + size - containerSize else d
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun TvScrolling(content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalBringIntoViewSpec provides TvScrollSpec, content = content)
 }

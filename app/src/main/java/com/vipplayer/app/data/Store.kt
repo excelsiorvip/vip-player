@@ -93,6 +93,17 @@ object Store {
         d
     }
 
+    /** Reads saved lists from disk into memory in the background, so opening them is instant. */
+    fun warm(playlists: List<Playlist>) {
+        scope.launch {
+            for (p in playlists) {
+                for (s in Section.entries) {
+                    if (memory[key(p.id, s)] == null && file(p.id, s).exists()) runCatching { load(p, s) }
+                }
+            }
+        }
+    }
+
     /** Fills the Movies and Series caches in the background. */
     fun prefetch(p: Playlist) {
         if (p.type != PlaylistType.XTREAM) return
