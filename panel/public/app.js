@@ -8,6 +8,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const fmtDate = (ms) => (ms ? new Date(ms).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : 'Never');
 const toInputDate = (ms) => (ms ? new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 10) : '');
 const fromInputDate = (v) => (v ? new Date(v + 'T23:59:59').getTime() : null);
+const fmtCode = (c) => (c ? `${c.slice(0, 3)} ${c.slice(3)}` : '');
 const shorten = (u) => (u.length > 60 ? u.slice(0, 57) + '…' : u);
 
 function ago(ms) {
@@ -86,6 +87,7 @@ function shell(active, body) {
       <div class="brand"><div class="logo">VIP</div><b>VIP Panel</b></div>
       <nav class="nav">
         ${link('devices', 'Devices')}
+        ${link('library', 'Playlists')}
         ${link('offers', 'Offers')}
         ${link('messages', 'Messages')}
         ${link('update', 'App update')}
@@ -110,6 +112,7 @@ async function route() {
     switch (page) {
       case 'device': return await pageDevice(decodeURIComponent(arg || ''));
       case 'offers': return await pageOffers();
+      case 'library': return await pageLibrary();
       case 'messages': return await pageMessages();
       case 'update': return await pageUpdate();
       case 'settings': return await pageSettings();
@@ -164,34 +167,44 @@ async function pageDevices() {
     </div>
     <div class="card">
       <div class="row" style="margin-bottom:8px">
-        <input id="q" placeholder="Search by MAC, customer name or note" value="${esc(q)}" style="flex:1;min-width:200px">
+        <input id="q" placeholder="Activation code, MAC, customer name or note" value="${esc(q)}" style="flex:1;min-width:200px" autofocus>
         <select id="f" style="width:auto">
           <option value="">All</option>
           ${Object.entries(stateLabel).map(([k, v]) => `<option value="${k}" ${f === k ? 'selected' : ''}>${v}</option>`).join('')}
         </select>
       </div>
-      <table class="table"><thead><tr><th>MAC</th><th>Customer</th><th class="hide-sm">Device</th><th class="hide-sm">Last online</th><th>Expires</th><th>Status</th></tr></thead>
+      <table class="table"><thead><tr><th>Code</th><th class="hide-sm">MAC</th><th>Customer</th><th class="hide-sm">Device</th><th class="hide-sm">Last online</th><th>Expires</th><th>Status</th></tr></thead>
       <tbody id="rows"></tbody></table>
     </div>`);
   const rows = document.getElementById('rows');
+  let lastList = [];
   const draw = () => {
     const term = document.getElementById('q').value.trim().toLowerCase();
     const flat = term.replace(/[:\-\s]/g, '');
     const st = document.getElementById('f').value;
-    const list = devices.filter((d) => (!st || d.state === st) && (!term || d.mac.replace(/:/g, '').toLowerCase().includes(flat) || d.name.toLowerCase().includes(term) || d.notes.toLowerCase().includes(term)));
+    const digits = term.replace(/\s/g, '');
+    const list = devices.filter((d) => (!st || d.state === st) && (!term || (d.code && /^\d+$/.test(digits) && d.code.startsWith(digits)) || d.mac.replace(/:/g, '').toLowerCase().includes(flat) || d.name.toLowerCase().includes(term) || d.notes.toLowerCase().includes(term)));
+    lastList = list;
     rows.innerHTML = list.length
-      ? list.map((d) => `<tr class="click" data-mac="${esc(d.mac)}"><td class="mono">${esc(d.mac)}</td>
+      ? list.map((d) => `<tr class="click" data-mac="${esc(d.mac)}"><td class="mono code">${esc(fmtCode(d.code))}</td><td class="mono hide-sm">${esc(d.mac)}</td>
           <td>${esc(d.name) || '<span class="dim">No name</span>'}</td>
           <td class="hide-sm small">${esc(d.model) || '<span class="dim">Not seen yet</span>'}${d.version ? `<div class="dim">v${esc(d.version)}</div>` : ''}</td>
           <td class="hide-sm small">${ago(d.lastSeen)}</td>
           <td>${fmtDate(d.expires)}</td><td>${pill(d.state)}</td></tr>`).join('')
-      : `<tr><td colspan="6" class="empty">${devices.length ? 'No device matches.' : 'No devices yet. They appear here by themselves the first time the app opens.'}</td></tr>`;
+      : `<tr><td colspan="7" class="empty">${devices.length ? 'No device matches.' : 'No devices yet. They appear here by themselves the first time the app opens.'}</td></tr>`;
     rows.querySelectorAll('tr[data-mac]').forEach((tr) => (tr.onclick = () => (location.hash = '#/device/' + encodeURIComponent(tr.dataset.mac))));
   };
   draw();
   document.getElementById('q').oninput = (e) => {
     sessionStorage.setItem('vip_q', e.target.value);
     draw();
+  };
+  // Enter on a code (or any search with one result) opens that device.
+  document.getElementById('q').onkeydown = (e) => {
+    if (e.key === 'Enter' && lastList.length === 1) {
+      sessionStorage.setItem('vip_q', '');
+      location.hash = '#/device/' + encodeURIComponent(lastList[0].mac);
+    }
   };
   document.getElementById('f').onchange = (e) => {
     sessionStorage.setItem('vip_f', e.target.value);
@@ -212,10 +225,27 @@ async function pageDevices() {
 }
 
 async function pageDevice(mac) {
-  const d = await api('/devices/' + encodeURIComponent(mac));
+  const [d, s, templates] = await Promise.all([api('/devices/' + encodeURIComponent(mac)), api('/settings'), api('/templates')]);
+  const hasExpiry = d.expires && (d.state === 'active' || d.state === 'trial');
   shell('devices', `
-    <div class="head"><a href="#/devices" class="btn ghost">‹ Devices</a><h1 class="grow mono">${esc(d.mac)}</h1>${pill(d.state)}</div>
+    <div class="head"><a href="#/devices" class="btn ghost">‹ Devices</a>
+      <div class="grow"><h1 class="mono">${esc(fmtCode(d.code))}</h1><div class="dim small mono">MAC ${esc(d.mac)}</div></div>${pill(d.state)}</div>
     <div class="stack">
+      <div class="card stack quick">
+        <div class="row"><h2 style="flex:1">${d.state === 'active' ? 'Renew' : 'Activate'}</h2>
+          ${hasExpiry ? `<span class="dim small">${d.state === 'trial' ? 'Trial ends' : 'Active until'} ${fmtDate(d.expires)}</span>` : ''}</div>
+        <label>Playlist to add
+          <select id="tpl">
+            <option value="">${d.playlists.length ? 'Keep the current playlists' : 'No playlist'}</option>
+            ${templates.map((t) => `<option value="${t.id}" ${s.defaultTemplate === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}
+          </select>
+        </label>
+        ${templates.length ? '' : '<div class="dim small">Save playlists you give to many customers under <a href="#/library">Playlists</a> to pick them here.</div>'}
+        <div class="row"><span class="dim small qlabel">Start trial</span>
+          ${[1, 3, 7].map((n) => `<button data-trial="${n}" class="${s.defaultTrialDays === n ? 'primary' : ''}">${n} ${n === 1 ? 'day' : 'days'}</button>`).join('')}</div>
+        <div class="row"><span class="dim small qlabel">${d.state === 'active' ? 'Renew' : 'Activate'}</span>
+          ${[1, 3, 6, 12].map((n) => `<button data-act="${n}" class="${s.defaultMonths === n ? 'primary' : ''}">${n} ${n === 1 ? 'month' : 'months'}</button>`).join('')}</div>
+      </div>
       <div class="card"><div class="stats" style="margin:0">
         <div><span class="dim small">Device</span><div>${esc(d.model) || '—'}</div></div>
         <div><span class="dim small">App version</span><div>${esc(d.version) || '—'}</div></div>
@@ -258,6 +288,17 @@ async function pageDevice(mac) {
       </div>
     </div>`);
 
+  const quick = async (body) => {
+    const tpl = document.getElementById('tpl').value;
+    try {
+      const r = await api('/devices/' + encodeURIComponent(d.mac) + '/activate', { method: 'POST', body: { ...body, templateId: tpl ? +tpl : null } });
+      toast(`${r.state === 'trial' ? 'Trial started' : 'Active'} until ${fmtDate(r.expires)}. The TV unlocks within a few seconds.`);
+      route();
+    } catch (ex) { toast(ex.message, true); }
+  };
+  document.querySelectorAll('[data-trial]').forEach((b) => (b.onclick = () => quick({ kind: 'trial', days: +b.dataset.trial })));
+  document.querySelectorAll('[data-act]').forEach((b) => (b.onclick = () => quick({ kind: 'active', months: +b.dataset.act })));
+
   const form = document.getElementById('info');
   form.querySelectorAll('[data-ext]').forEach((b) => (b.onclick = () => {
     const cur = fromInputDate(form.expires.value);
@@ -290,7 +331,7 @@ async function pageDevice(mac) {
   bindMessageDeletes();
 }
 
-function playlistDialog(mac, p) {
+function playlistDialog(mac, p, library = false) {
   const type = p?.type || 'XTREAM';
   const dlg = dialog(`
     <h2>${p ? 'Edit playlist' : 'Add playlist'}</h2>
@@ -304,6 +345,11 @@ function playlistDialog(mac, p) {
     <div data-t="M3U" class="stack"><label>M3U link<input name="url" placeholder="http://…/get.php?…" value="${esc(p?.url)}"></label></div>`,
   async (f) => {
     const body = Object.fromEntries(f.entries());
+    if (library) {
+      await api(p ? '/templates/' + p.id : '/templates', { method: p ? 'PUT' : 'POST', body });
+      route();
+      return;
+    }
     if (p) await api('/playlists/' + p.id, { method: 'PUT', body });
     else await api('/devices/' + encodeURIComponent(mac) + '/playlists', { method: 'POST', body });
     toast('Saved. It shows up in the app the next time it opens.');
@@ -313,6 +359,36 @@ function playlistDialog(mac, p) {
   const sync = () => dlg.querySelectorAll('[data-t]').forEach((el) => (el.hidden = el.dataset.t !== sel.value));
   sel.onchange = sync;
   sync();
+}
+
+// ---------- playlist library ----------
+async function pageLibrary() {
+  const [list, s] = await Promise.all([api('/templates'), api('/settings')]);
+  shell('library', `
+    <div class="head"><h1 class="grow">Playlists</h1><button class="primary" id="add">Add playlist</button></div>
+    <div class="card stack">
+      <div class="dim small">Playlists you give to many customers. Pick one when you activate a device and it is added for them.
+        The one marked default is pre-selected.</div>
+      ${list.length ? `<table class="table"><tbody>${list.map((p) => `
+        <tr><td><b>${esc(p.name)}</b> ${s.defaultTemplate === p.id ? '<span class="pill trial">Default</span>' : ''}
+          <div class="dim small">${p.type === 'XTREAM' ? `Xtream · ${esc(p.server)} · ${esc(p.username)}` : `M3U · ${esc(shorten(p.url))}`}</div></td>
+        <td style="text-align:right;white-space:nowrap">
+          ${s.defaultTemplate === p.id ? '' : `<button data-def="${p.id}">Make default</button>`}
+          <button data-edit="${p.id}">Edit</button> <button class="danger ghost" data-del="${p.id}">Delete</button></td></tr>`).join('')}</tbody></table>`
+        : '<div class="empty">No saved playlists yet.</div>'}
+      <div class="dim small">Changing a saved playlist does not change devices that already have it.</div>
+    </div>`);
+  document.getElementById('add').onclick = () => playlistDialog(null, null, true);
+  document.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => playlistDialog(null, list.find((p) => p.id === +b.dataset.edit), true)));
+  document.querySelectorAll('[data-def]').forEach((b) => (b.onclick = async () => {
+    await api('/settings', { method: 'PUT', body: { defaultTemplate: +b.dataset.def } });
+    route();
+  }));
+  document.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => {
+    if (!confirm('Delete this saved playlist? Devices that have it keep it.')) return;
+    await api('/templates/' + b.dataset.del, { method: 'DELETE' });
+    route();
+  }));
 }
 
 // ---------- messages ----------
@@ -452,13 +528,20 @@ async function pageSettings() {
         <h2>New devices</h2>
         <label>The first time the app opens on a new device
           <select name="newDevices">
-            <option value="trial" ${s.newDevices === 'trial' ? 'selected' : ''}>Free trial, then locked until you activate it</option>
-            <option value="locked" ${s.newDevices === 'locked' ? 'selected' : ''}>Locked until you activate it</option>
+            <option value="locked" ${s.newDevices === 'locked' ? 'selected' : ''}>Show the activation code until you activate it</option>
+            <option value="trial" ${s.newDevices === 'trial' ? 'selected' : ''}>Start a free trial by itself</option>
             <option value="free" ${s.newDevices === 'free' ? 'selected' : ''}>Free, never locked</option>
           </select>
         </label>
-        <label>Trial length in days<input type="number" name="trialDays" min="1" max="90" value="${esc(s.trialDays)}"></label>
-        <label>Your contact, shown on the locked screen<input name="support" value="${esc(s.support)}" placeholder="WhatsApp +1 555 0100"></label>
+        <label>Automatic trial length in days<input type="number" name="trialDays" min="1" max="90" value="${esc(s.trialDays)}"></label>
+        <label>Your WhatsApp number, with country code (the QR code on the TV opens a chat with you)
+          <input name="whatsapp" inputmode="tel" value="${esc(s.whatsapp ? '+' + s.whatsapp : '')}" placeholder="+44 7700 900123"></label>
+        <label>Other contact shown on the TV (optional)<input name="support" value="${esc(s.support)}" placeholder="Telegram @yourname"></label>
+        <h2 style="margin-top:8px">One-click activation</h2>
+        <div class="grid2">
+          <label>Pre-selected trial<select name="defaultTrialDays">${[1, 3, 7].map((n) => `<option value="${n}" ${s.defaultTrialDays === n ? 'selected' : ''}>${n} ${n === 1 ? 'day' : 'days'}</option>`).join('')}</select></label>
+          <label>Pre-selected activation<select name="defaultMonths">${[1, 3, 6, 12].map((n) => `<option value="${n}" ${s.defaultMonths === n ? 'selected' : ''}>${n} ${n === 1 ? 'month' : 'months'}</option>`).join('')}</select></label>
+        </div>
         <div><button class="primary" type="submit">Save settings</button></div>
       </form>
       <form class="card stack" id="pw">
@@ -472,7 +555,7 @@ async function pageSettings() {
     e.preventDefault();
     const f = new FormData(e.target);
     try {
-      await api('/settings', { method: 'PUT', body: { newDevices: f.get('newDevices'), trialDays: +f.get('trialDays'), support: f.get('support') } });
+      await api('/settings', { method: 'PUT', body: { newDevices: f.get('newDevices'), trialDays: +f.get('trialDays'), support: f.get('support'), whatsapp: f.get('whatsapp'), defaultTrialDays: +f.get('defaultTrialDays'), defaultMonths: +f.get('defaultMonths') } });
       toast('Saved.');
     } catch (ex) { toast(ex.message, true); }
   };

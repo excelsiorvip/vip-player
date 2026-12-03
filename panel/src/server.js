@@ -10,7 +10,7 @@ import express from 'express';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { openDb, getSettings, setSettings } from './db.js';
+import { openDb, getSettings, setSettings, newCode } from './db.js';
 
 const DAY = 86400000;
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -79,8 +79,8 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
   // ---------------- device API ----------------
   const q = {
     device: db.prepare('SELECT * FROM devices WHERE mac = ?'),
-    insertDevice: db.prepare(`INSERT INTO devices (mac, secret_hash, status, expires_at, model, app_version, ip, created_at, last_seen)
-      VALUES (@mac, @secret_hash, @status, @expires_at, @model, @app_version, @ip, @now, @now)`),
+    insertDevice: db.prepare(`INSERT INTO devices (mac, code, secret_hash, status, expires_at, model, app_version, ip, created_at, last_seen)
+      VALUES (@mac, @code, @secret_hash, @status, @expires_at, @model, @app_version, @ip, @now, @now)`),
     touch: db.prepare('UPDATE devices SET secret_hash = @secret_hash, model = @model, app_version = @app_version, ip = @ip, last_seen = @now WHERE mac = @mac'),
     playlists: db.prepare('SELECT id, name, type, url, server, username, password, updated_at AS updated FROM playlists WHERE mac = ? ORDER BY id'),
     offers: db.prepare('SELECT id, title, body, image, link FROM offers WHERE active = 1 ORDER BY id DESC'),
@@ -108,6 +108,7 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
       const mode = s.newDevices;
       q.insertDevice.run({
         ...info,
+        code: newCode(db),
         status: mode === 'locked' ? 'inactive' : mode === 'free' ? 'active' : 'trial',
         expires_at: mode === 'trial' ? now + Math.max(1, +s.trialDays || 7) * DAY : null,
       });
@@ -124,11 +125,13 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
     const update = s.update && s.update.versionCode > clientCode ? s.update : null;
     res.set('Cache-Control', 'no-store').json({
       mac,
+      code: d.code,
       name: d.name,
       state,
       locked,
       expires: d.expires_at,
       support: s.support,
+      whatsapp: s.whatsapp,
       // A locked device gets no playlists.
       playlists: locked ? [] : q.playlists.all(mac),
       offers: q.offers.all(),
@@ -202,6 +205,7 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
   // ---- stats and devices ----
   const deviceOut = (d, now = Date.now()) => ({
     mac: d.mac,
+    code: d.code,
     name: d.name,
     notes: d.notes,
     status: d.status,
@@ -231,13 +235,14 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
   });
 
   admin.get('/devices', (req, res) => {
-    const term = str(req.query.q, 100);
+    let term = str(req.query.q, 100);
+    if (/^\d{3}\s?\d{3}$/.test(term)) term = term.replace(/\s/g, '');
     const filter = str(req.query.state, 20);
     const now = Date.now();
     let rows = db.prepare(`SELECT d.*, (SELECT COUNT(*) FROM playlists p WHERE p.mac = d.mac) AS playlist_count
-      FROM devices d WHERE (? = '' OR d.mac LIKE ? OR REPLACE(d.mac, ':', '') LIKE ? OR d.name LIKE ? OR d.notes LIKE ?)
+      FROM devices d WHERE (? = '' OR d.code = ? OR d.mac LIKE ? OR REPLACE(d.mac, ':', '') LIKE ? OR d.name LIKE ? OR d.notes LIKE ?)
       ORDER BY COALESCE(d.last_seen, d.created_at) DESC LIMIT 2000`)
-      .all(term, `%${term}%`, `%${term.replace(/[:\-\s]/g, '')}%`, `%${term}%`, `%${term}%`)
+      .all(term, term, `%${term}%`, `%${term.replace(/[:\-\s]/g, '')}%`, `%${term}%`, `%${term}%`)
       .map((d) => deviceOut(d, now));
     if (filter) rows = rows.filter((d) => d.state === filter);
     res.json(rows);
@@ -248,8 +253,8 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
     if (!mac) return res.status(400).json({ error: 'That is not a MAC. It has 12 letters and digits, like 4A:7F:21:9C:0B:E3.' });
     if (q.device.get(mac)) return res.status(409).json({ error: 'This device is already in the list.' });
     const now = Date.now();
-    db.prepare('INSERT INTO devices (mac, name, status, expires_at, created_at) VALUES (?, ?, ?, ?, ?)')
-      .run(mac, str(req.body.name, 100), 'active', req.body.expires ?? null, now);
+    db.prepare('INSERT INTO devices (mac, code, name, status, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(mac, newCode(db), str(req.body.name, 100), 'active', req.body.expires ?? null, now);
     res.json(deviceOut(q.device.get(mac)));
   });
 
@@ -284,6 +289,75 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
     const d = findDevice(req, res);
     if (!d) return;
     db.prepare('DELETE FROM devices WHERE mac = ?').run(d.mac);
+    res.json({ ok: true });
+  });
+
+  // ---- one-click activation ----
+  // { kind: 'trial', days } or { kind: 'active', months }, plus an optional library playlist.
+  admin.post('/devices/:mac/activate', (req, res) => {
+    const d = findDevice(req, res);
+    if (!d) return;
+    const b = req.body || {};
+    const now = Date.now();
+    let status;
+    let expires;
+    if (b.kind === 'trial') {
+      const days = Math.max(1, Math.min(90, Math.floor(+b.days) || 3));
+      status = 'trial';
+      expires = now + days * DAY;
+    } else if (b.kind === 'active') {
+      const months = Math.max(1, Math.min(60, Math.floor(+b.months) || 12));
+      // Renewing an active device adds to its current end date.
+      const base = d.status === 'active' && d.expires_at && d.expires_at > now ? d.expires_at : now;
+      const e = new Date(base);
+      e.setMonth(e.getMonth() + months);
+      status = 'active';
+      expires = e.getTime();
+    } else {
+      return res.status(400).json({ error: 'Choose a trial or an activation.' });
+    }
+    let template = null;
+    if (b.templateId) {
+      template = db.prepare('SELECT * FROM templates WHERE id = ?').get(+b.templateId);
+      if (!template) return res.status(404).json({ error: 'That playlist is no longer in the library.' });
+    }
+    db.transaction(() => {
+      db.prepare('UPDATE devices SET status = ?, expires_at = ? WHERE mac = ?').run(status, expires, d.mac);
+      if (template && !db.prepare('SELECT 1 FROM playlists WHERE mac = ? AND template_id = ?').get(d.mac, template.id)) {
+        db.prepare(`INSERT INTO playlists (mac, name, type, url, server, username, password, updated_at, template_id)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+          .run(d.mac, template.name, template.type, template.url, template.server, template.username, template.password, now, template.id);
+      }
+    })();
+    res.json(deviceOut(q.device.get(d.mac)));
+  });
+
+  // ---- playlist library (reusable playlists for one-click activation) ----
+  const templateCols = 'id, name, type, url, server, username, password, created_at AS created';
+  admin.get('/templates', (req, res) => res.json(db.prepare(`SELECT ${templateCols} FROM templates ORDER BY name`).all()));
+  admin.post('/templates', (req, res) => {
+    try {
+      const v = playlistFrom(req.body || {});
+      const r = db.prepare('INSERT INTO templates (name, type, url, server, username, password, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(v.name, v.type, v.url, v.server, v.username, v.password, Date.now());
+      res.json({ id: Number(r.lastInsertRowid) });
+    } catch (e) {
+      res.status(400).json({ error: e.message });
+    }
+  });
+  admin.put('/templates/:id', (req, res) => {
+    try {
+      const v = playlistFrom(req.body || {});
+      db.prepare('UPDATE templates SET name = ?, type = ?, url = ?, server = ?, username = ?, password = ? WHERE id = ?')
+        .run(v.name, v.type, v.url, v.server, v.username, v.password, +req.params.id);
+      res.json({ ok: true });
+    } catch (e) {
+      res.status(400).json({ error: e.message });
+    }
+  });
+  admin.delete('/templates/:id', (req, res) => {
+    db.prepare('DELETE FROM templates WHERE id = ?').run(+req.params.id);
+    if (getSettings(db).defaultTemplate === +req.params.id) setSettings(db, { defaultTemplate: null });
     res.json({ ok: true });
   });
 
@@ -395,9 +469,13 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
   admin.put('/settings', (req, res) => {
     const b = req.body || {};
     const v = {};
-    if (b.newDevices !== undefined) v.newDevices = ['trial', 'locked', 'free'].includes(b.newDevices) ? b.newDevices : 'trial';
+    if (b.newDevices !== undefined) v.newDevices = ['trial', 'locked', 'free'].includes(b.newDevices) ? b.newDevices : 'locked';
     if (b.trialDays !== undefined) v.trialDays = Math.max(1, Math.min(90, +b.trialDays || 7));
     if (b.support !== undefined) v.support = str(b.support, 200);
+    if (b.whatsapp !== undefined) v.whatsapp = str(b.whatsapp, 30).replace(/\D/g, '');
+    if (b.defaultTrialDays !== undefined) v.defaultTrialDays = [1, 3, 7].includes(+b.defaultTrialDays) ? +b.defaultTrialDays : 3;
+    if (b.defaultMonths !== undefined) v.defaultMonths = [1, 3, 6, 12].includes(+b.defaultMonths) ? +b.defaultMonths : 12;
+    if (b.defaultTemplate !== undefined) v.defaultTemplate = b.defaultTemplate ? +b.defaultTemplate : null;
     if (b.update !== undefined) {
       if (b.update === null) v.update = null;
       else {

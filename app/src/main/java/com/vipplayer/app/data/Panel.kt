@@ -41,7 +41,11 @@ object Panel {
         val locked: Boolean,
         val expires: Long?,
         val name: String,
+        /** 6-digit activation code the customer gives to the reseller. */
+        val code: String,
         val support: String,
+        /** Reseller's WhatsApp number (digits with country code), or empty. */
+        val whatsapp: String,
         val offers: List<Offer>,
         val messages: List<Message>,
         val update: Update?,
@@ -185,7 +189,9 @@ object Panel {
             locked = j.optBoolean("locked"),
             expires = if (j.isNull("expires")) null else j.optLong("expires").takeIf { it > 0 },
             name = j.optString("name"),
+            code = j.optString("code"),
             support = j.optString("support"),
+            whatsapp = j.optString("whatsapp").filter { it.isDigit() },
             offers = list("offers") { Offer(it.optLong("id"), it.optString("title"), it.optString("body"), it.optString("image"), it.optString("link")) },
             messages = list("messages") { Message(it.optLong("id"), it.optString("title"), it.optString("body")) },
             update = u?.let {
@@ -227,6 +233,38 @@ object Panel {
             changed = true
         }
         return changed
+    }
+
+    /** The code as "824 619". */
+    fun prettyCode(code: String) = if (code.length == 6) code.substring(0, 3) + " " + code.substring(3) else code
+
+    /**
+     * What the QR code on the TV holds: a WhatsApp chat with the reseller and a ready message,
+     * or just the message when no WhatsApp number is set.
+     */
+    fun contactLink(s: Status, renew: Boolean): String {
+        val text = (if (renew) "Hi, I want to renew VIP Player." else "Hi, please activate VIP Player.") +
+            " Code: ${prettyCode(s.code)} · MAC: $mac"
+        return if (s.whatsapp.isNotEmpty()) {
+            "https://wa.me/${s.whatsapp}?text=" + java.net.URLEncoder.encode(text, "UTF-8").replace("+", "%20")
+        } else {
+            text
+        }
+    }
+
+    // Reminder before the subscription ends: once a day during the last 3 days.
+    fun reminderDue(): Boolean {
+        val s = status ?: return false
+        val exp = s.expires ?: return false
+        if (s.isLocked) return false
+        val left = exp - System.currentTimeMillis()
+        if (left <= 0 || left > 3 * 86_400_000L) return false
+        val today = System.currentTimeMillis() / 86_400_000L
+        return prefs.getLong("reminded_day", -1) != today
+    }
+
+    fun markReminded() {
+        prefs.edit().putLong("reminded_day", System.currentTimeMillis() / 86_400_000L).apply()
     }
 
     fun isPanelPlaylist(p: Playlist) = p.id.startsWith(PLAYLIST_PREFIX)

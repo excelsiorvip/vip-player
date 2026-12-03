@@ -1,6 +1,7 @@
 package com.vipplayer.app
 
 import android.os.Bundle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -128,17 +129,22 @@ private fun AppRoot() {
             handleIncoming(ctx, incoming, nav)
         }
     }
-    // Admin panel: check in at start and every 30 minutes while the app is open.
+    // Admin panel: check in at start and every 30 minutes while the app is open; every
+    // 5 seconds while the device waits for activation, so it unlocks by itself.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     androidx.compose.runtime.LaunchedEffect(Unit) {
-        while (true) {
-            com.vipplayer.app.data.Panel.sync()
-            kotlinx.coroutines.delay(30 * 60_000L)
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                com.vipplayer.app.data.Panel.sync()
+                val locked = com.vipplayer.app.data.Panel.status?.isLocked == true
+                kotlinx.coroutines.delay(if (locked) 5_000L else 30 * 60_000L)
+            }
         }
     }
     val panel = com.vipplayer.app.data.Panel.status
     if (panel != null && panel.isLocked && com.vipplayer.app.data.Panel.enabled) {
         Surface(Modifier.fillMaxSize(), color = androidx.compose.ui.graphics.Color.Transparent, contentColor = VipColors.Text) {
-            com.vipplayer.app.ui.LockScreen(panel)
+            com.vipplayer.app.ui.ActivationScreen(panel)
             UpdateCheck()
         }
         return
@@ -148,6 +154,7 @@ private fun AppRoot() {
         val wide = LocalConfiguration.current.screenWidthDp >= 600
         UpdateCheck()
         com.vipplayer.app.ui.PanelMessages()
+        com.vipplayer.app.ui.ExpiryReminder()
         val back: (() -> Unit)? = if (stack.size > 1) ({ nav.pop() }) else null
         holder.SaveableStateProvider(stack.size) {
           androidx.compose.runtime.CompositionLocalProvider(com.vipplayer.app.ui.LocalBack provides back) {

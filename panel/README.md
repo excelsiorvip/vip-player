@@ -4,12 +4,17 @@ A web panel for resellers, plus the API the app talks to. It runs on your own VP
 and Caddy gets the HTTPS certificate automatically.
 
 What it does:
+- **Code activation.** A new TV shows "Activate Your Device" with a 6-digit code and a QR code that opens WhatsApp
+  to you with the code filled in. Type the code in the panel's search, press **Start trial** or **Activate**, and
+  the TV unlocks by itself within seconds with the playlist you picked.
 - **Devices.** Every app install checks in with its MAC (shown on the app's home screen) and appears here
   by itself, with model, app version, IP and last online time.
 - **Playlists.** Assign Xtream logins or M3U links to a device. They appear in the app without the customer typing anything.
 - **Subscriptions.** Trial, active, not activated or blocked, with an expiry date. Locked devices show a screen with
   their MAC and your contact, and get no playlists.
 - **Offers** on the app's Offers screen, and **messages** to every device or to one device (each pops up once).
+- **Playlists library.** Save playlists you give to many customers; the default one is pre-selected when you activate.
+- **Reminders.** During the last 3 days the TV reminds the customer once a day, with a QR code to renew on WhatsApp.
 - **App updates.** Publish a version (optionally required) that every older app offers to install.
 
 ## Install on a VPS

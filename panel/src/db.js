@@ -1,6 +1,7 @@
 // SQLite database. One file (DATA_DIR/panel.db); times are Unix milliseconds.
 
 import Database from 'better-sqlite3';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -59,6 +60,23 @@ const MIGRATIONS = [
     value  TEXT NOT NULL
   );
   `,
+  // 2: activation codes, a playlist library and which library entry a device playlist came from.
+  `
+  ALTER TABLE devices ADD COLUMN code TEXT;
+  CREATE UNIQUE INDEX devices_code ON devices(code);
+  ALTER TABLE playlists ADD COLUMN template_id INTEGER;
+
+  CREATE TABLE templates (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT NOT NULL,
+    type        TEXT NOT NULL,
+    url         TEXT NOT NULL DEFAULT '',
+    server      TEXT NOT NULL DEFAULT '',
+    username    TEXT NOT NULL DEFAULT '',
+    password    TEXT NOT NULL DEFAULT '',
+    created_at  INTEGER NOT NULL
+  );
+  `,
 ];
 
 export function openDb(dataDir) {
@@ -74,13 +92,29 @@ export function openDb(dataDir) {
       db.pragma(`user_version = ${i + 1}`);
     })();
   }
+  // Every device has a 6-digit activation code.
+  const missing = db.prepare('SELECT mac FROM devices WHERE code IS NULL').all();
+  for (const r of missing) db.prepare('UPDATE devices SET code = ? WHERE mac = ?').run(newCode(db), r.mac);
   return db;
 }
 
+/** A random 6-digit code not used by another device. */
+export function newCode(db) {
+  const taken = db.prepare('SELECT 1 FROM devices WHERE code = ?');
+  for (;;) {
+    const c = String(100000 + crypto.randomInt(900000));
+    if (!taken.get(c)) return c;
+  }
+}
+
 export const DEFAULT_SETTINGS = {
-  newDevices: 'trial', // trial | locked | free
-  trialDays: 7,
+  newDevices: 'locked', // locked (activation code) | trial | free
+  trialDays: 7, // automatic trial length when newDevices = trial
   support: '',
+  whatsapp: '', // reseller's WhatsApp number, digits with country code
+  defaultTrialDays: 3, // pre-selected "Start trial" length in the panel
+  defaultMonths: 12, // pre-selected "Activate" length
+  defaultTemplate: null, // library playlist pre-selected when activating
   update: null, // { versionCode, versionName, apk, notes, force }
 };
 

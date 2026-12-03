@@ -131,3 +131,6 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
   .offer .row { grid-column: 1 / -1; }
 }
 .card:has(> .table) { overflow-x: auto; }
+.table td.code { color: var(--gold2); font-weight: 600; font-size: 15px; letter-spacing: .08em; }
+.quick { border-color: rgba(217,180,74,.45); background: linear-gradient(180deg, rgba(217,180,74,.07), transparent 60%), var(--card); }
+.quick .qlabel { width: 84px; }
