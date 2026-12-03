@@ -35,6 +35,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,9 +54,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -118,106 +121,128 @@ fun ActivationScreen(s: Panel.Status) {
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
         )
+        // Laid out once at a fixed design size, then scaled to the screen, so everything
+        // fits on any TV, tablet or phone without scrolling (landscape and portrait).
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val narrow = maxWidth < 620.dp
-            val short = maxHeight < 420.dp
-            Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = if (short) 12.dp else 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Image(
-                    painterResource(R.drawable.vip_logo),
-                    contentDescription = "VIP Player",
-                    modifier = Modifier.height(if (short) 64.dp else 92.dp),
-                )
-                Spacer(Modifier.height(if (short) 4.dp else 10.dp))
-                Text(title, fontSize = if (narrow) 26.sp else 36.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, textAlign = TextAlign.Center)
-                Spacer(Modifier.height(10.dp))
-                GlowLine(Modifier.widthIn(max = 640.dp).fillMaxWidth(0.6f))
-                Spacer(Modifier.height(if (short) 14.dp else 24.dp))
-
-                if (state == "blocked") {
-                    InfoCard(Icons.Outlined.Block, "Contact your provider to use VIP Player on this device.", s, Modifier.widthIn(max = 560.dp))
-                } else {
-                    val codeCard: @Composable (Modifier) -> Unit = { m ->
-                        GoldCard(m) {
-                            Icon(if (renew) Icons.Outlined.Timer else Icons.Outlined.Tv, null, tint = Gold, modifier = Modifier.size(44.dp))
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                if (renew) "Your subscription has ended. Share this code to renew" else "Share Code with Your Provider",
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                textAlign = TextAlign.Center,
-                                fontSize = 16.sp,
-                            )
-                            Spacer(Modifier.height(12.dp))
-                            Box(
-                                Modifier.clip(RoundedCornerShape(18.dp))
-                                    .border(1.5.dp, GoldBrush, RoundedCornerShape(18.dp))
-                                    .background(Color(0xCC000000))
-                                    .padding(horizontal = 26.dp, vertical = 6.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    Panel.prettyCode(s.code).ifEmpty { "······" },
-                                    fontSize = if (narrow) 44.sp else 56.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    style = androidx.compose.ui.text.TextStyle(brush = Brush.verticalGradient(listOf(GoldLight, Gold, GoldDark))),
-                                )
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            Text("MAC ${Panel.mac}", fontSize = 12.sp, color = Color(0xFFB9B2A0))
-                        }
+            val portrait = maxHeight > maxWidth
+            val refW = if (portrait) 420.dp else 960.dp
+            val refH = if (portrait) 820.dp else 540.dp
+            val scale = minOf(maxWidth / refW, maxHeight / refH)
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density * scale, fontScale = 1f)) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(
+                        Modifier.size(refW, refH).padding(horizontal = 20.dp, vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        ActivationContent(s, state, renew, title, portrait, checking, note, focus, refresh)
                     }
-                    val qrCard: @Composable (Modifier) -> Unit = { m ->
-                        GoldCard(m) {
-                            Box(
-                                Modifier.clip(RoundedCornerShape(14.dp)).background(Color.White).border(2.dp, GoldBrush, RoundedCornerShape(14.dp)).padding(8.dp),
-                            ) { QrCode(Panel.contactLink(s, renew), 150.dp) }
-                            Spacer(Modifier.height(8.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Outlined.QrCodeScanner, null, tint = Color.White, modifier = Modifier.size(20.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    if (s.whatsapp.isNotEmpty()) "Scan to message your provider" else "QR Code with Provider",
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color.White,
-                                    fontSize = 14.sp,
-                                )
-                            }
-                        }
-                    }
-                    if (narrow) {
-                        codeCard(Modifier.fillMaxWidth())
-                        OrChip(Modifier.padding(vertical = 10.dp))
-                        qrCard(Modifier.fillMaxWidth())
-                    } else {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            codeCard(Modifier.width(400.dp).height(250.dp))
-                            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 14.dp)) {
-                                VLine()
-                                OrChip(Modifier.padding(vertical = 6.dp))
-                                VLine()
-                            }
-                            qrCard(Modifier.width(260.dp).height(250.dp))
-                        }
-                    }
-                    if (s.support.isNotBlank()) {
-                        Spacer(Modifier.height(12.dp))
-                        Text("Contact: ${s.support}", color = Color(0xFFD8D2C2), textAlign = TextAlign.Center)
-                    }
-                }
-
-                Spacer(Modifier.height(if (short) 14.dp else 26.dp))
-                GoldButton(if (checking) "Checking…" else "Refresh", Icons.Outlined.Refresh, focus, onClick = refresh)
-                note?.let {
-                    Spacer(Modifier.height(10.dp))
-                    Text(it, color = Color(0xFFD8D2C2), textAlign = TextAlign.Center)
                 }
             }
         }
     }
+}
+
+@Composable
+private fun ActivationContent(
+    s: Panel.Status,
+    state: String,
+    renew: Boolean,
+    title: String,
+    portrait: Boolean,
+    checking: Boolean,
+    note: String?,
+    focus: FocusRequester,
+    refresh: () -> Unit,
+) {
+    Image(painterResource(R.drawable.vip_logo), contentDescription = "VIP Player", modifier = Modifier.height(72.dp))
+    Spacer(Modifier.height(4.dp))
+    Text(title, fontSize = if (portrait) 26.sp else 32.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, textAlign = TextAlign.Center, maxLines = 1)
+    Spacer(Modifier.height(8.dp))
+    GlowLine(Modifier.width(if (portrait) 300.dp else 560.dp))
+    Spacer(Modifier.height(16.dp))
+
+    if (state == "blocked") {
+        InfoCard(Icons.Outlined.Block, "Contact your provider to use VIP Player on this device.", s, Modifier.width(if (portrait) 380.dp else 560.dp))
+    } else {
+        val codeCard: @Composable (Modifier) -> Unit = { m ->
+            GoldCard(m) {
+                Icon(if (renew) Icons.Outlined.Timer else Icons.Outlined.Tv, null, tint = Gold, modifier = Modifier.size(40.dp))
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    if (renew) "Share this code to renew" else "Share Code with Your Provider",
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    textAlign = TextAlign.Center,
+                    fontSize = 16.sp,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    Modifier.clip(RoundedCornerShape(18.dp))
+                        .border(1.5.dp, GoldBrush, RoundedCornerShape(18.dp))
+                        .background(Color(0xCC000000))
+                        .padding(horizontal = 26.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        Panel.prettyCode(s.code).ifEmpty { "······" },
+                        fontSize = 54.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        style = androidx.compose.ui.text.TextStyle(brush = Brush.verticalGradient(listOf(GoldLight, Gold, GoldDark))),
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text("MAC ${Panel.mac}", fontSize = 12.sp, color = Color(0xFFB9B2A0), maxLines = 1)
+            }
+        }
+        val qrCard: @Composable (Modifier) -> Unit = { m ->
+            GoldCard(m) {
+                Box(
+                    Modifier.clip(RoundedCornerShape(14.dp)).background(Color.White).border(2.dp, GoldBrush, RoundedCornerShape(14.dp)).padding(8.dp),
+                ) { QrCode(Panel.contactLink(s, renew), 136.dp) }
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.QrCodeScanner, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        if (s.whatsapp.isNotEmpty()) "Scan with your phone" else "QR Code with Provider",
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+        if (portrait) {
+            codeCard(Modifier.width(380.dp).height(216.dp))
+            OrChip(Modifier.padding(vertical = 8.dp))
+            qrCard(Modifier.width(280.dp).height(222.dp))
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                codeCard(Modifier.width(420.dp).height(228.dp))
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 14.dp)) {
+                    VLine()
+                    OrChip(Modifier.padding(vertical = 6.dp))
+                    VLine()
+                }
+                qrCard(Modifier.width(270.dp).height(228.dp))
+            }
+        }
+        if (s.support.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Text("Contact: ${s.support}", color = Color(0xFFD8D2C2), textAlign = TextAlign.Center, fontSize = 14.sp, maxLines = 1)
+        }
+    }
+
+    Spacer(Modifier.height(14.dp))
+    GoldButton(if (checking) "Checking…" else "Refresh", Icons.Outlined.Refresh, focus, onClick = refresh)
+    // Always reserve the line, so a message never pushes the layout.
+    Spacer(Modifier.height(6.dp))
+    Text(note ?: "", color = Color(0xFFD8D2C2), textAlign = TextAlign.Center, fontSize = 13.sp, maxLines = 2, modifier = Modifier.height(32.dp))
 }
 
 @Composable
@@ -279,20 +304,20 @@ private fun GoldButton(label: String, icon: ImageVector, focus: FocusRequester, 
     Row(
         Modifier
             .scale(if (focused) 1.06f else 1f)
-            .widthIn(min = 300.dp)
+            .widthIn(min = 280.dp)
             .focusRequester(focus)
             .clip(shape)
             .background(ButtonBrush)
             .then(if (focused) Modifier.border(3.dp, Color.White, shape) else Modifier)
             // clickable is focusable and answers the remote's OK button.
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 40.dp, vertical = 14.dp),
+            .padding(horizontal = 36.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
-        Icon(icon, null, tint = Color(0xFF111111), modifier = Modifier.size(28.dp))
+        Icon(icon, null, tint = Color(0xFF111111), modifier = Modifier.size(26.dp))
         Spacer(Modifier.width(12.dp))
-        Text(label, color = Color(0xFF111111), fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text(label, color = Color(0xFF111111), fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
