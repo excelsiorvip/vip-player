@@ -221,7 +221,7 @@ private fun BigTile(
         LaunchedEffect(focused) { glow = focused }
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             Image(painterResource(art), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x33000000), Color(0x66000000), Color(0xB3000000)))))
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x00000000), Color(0x26000000), Color(0x80000000)))))
             Box(
                 Modifier.fillMaxSize().border(
                     if (focused) 3.dp else 1.dp,
