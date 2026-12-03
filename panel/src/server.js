@@ -10,7 +10,11 @@ import express from 'express';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import fs from 'node:fs';
+import QRCode from 'qrcode';
 import { openDb, getSettings, setSettings, newCode } from './db.js';
+import { newSecret, matchStep, otpauthUrl } from './totp.js';
+import { listBackups, makeBackup, scheduleBackups, isBackupName, backupDir } from './backup.js';
 
 const DAY = 86400000;
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -61,6 +65,11 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
     setSettings(db, { _adminHash: hashPassword(adminPassword) });
   }
   const adminHash = () => JSON.parse(db.prepare("SELECT value FROM settings WHERE key = '_adminHash'").get().value);
+  const secretSetting = (k) => {
+    const r = db.prepare('SELECT value FROM settings WHERE key = ?').get(k);
+    return r ? JSON.parse(r.value) : null;
+  };
+  const delSetting = (k) => db.prepare('DELETE FROM settings WHERE key = ?').run(k);
   const publicSettings = () => Object.fromEntries(Object.entries(getSettings(db)).filter(([k]) => !k.startsWith('_')));
 
   const app = express();
@@ -142,7 +151,8 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
   });
 
   // ---------------- admin auth ----------------
-  const sign = (payload) => crypto.createHmac('sha256', secret + adminHash()).update(payload).digest('base64url');
+  // Changing the password or turning two-factor on or off signs out every other session.
+  const sign = (payload) => crypto.createHmac('sha256', secret + adminHash() + (secretSetting('_totp')?.secret || '')).update(payload).digest('base64url');
   const makeToken = () => {
     const payload = Buffer.from(JSON.stringify({ exp: Date.now() + 30 * DAY })).toString('base64url');
     return `${payload}.${sign(payload)}`;
@@ -183,9 +193,28 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
       failures.get(ip).push(Date.now());
       return res.status(401).json({ error: 'Wrong password.' });
     }
+    const totp = secretSetting('_totp');
+    let how = '';
+    if (totp) {
+      const code = str(req.body?.code, 40).replace(/[\s-]/g, '').toLowerCase();
+      if (!code) return res.status(401).json({ error: 'Enter the 6-digit code from your authenticator app.', need2fa: true });
+      const step = matchStep(totp.secret, code, totp.lastStep ?? -1);
+      if (step >= 0) {
+        setSettings(db, { _totp: { ...totp, lastStep: step } });
+      } else {
+        const i = (totp.recovery || []).indexOf(sha256(code));
+        if (i < 0) {
+          failures.get(ip).push(Date.now());
+          return res.status(401).json({ error: 'Wrong code. Check the time on your phone is set automatically.', need2fa: true });
+        }
+        // A recovery code works once.
+        setSettings(db, { _totp: { ...totp, recovery: totp.recovery.filter((_, j) => j !== i) } });
+        how = `, used a recovery code (${totp.recovery.length - 1} left)`;
+      }
+    }
     failures.delete(ip);
     setCookie(req, res, makeToken(), 30 * 86400);
-    logStmt.run(Date.now(), 'admin', 'Signed in', null, ip);
+    logStmt.run(Date.now(), 'admin', 'Signed in', null, ip + how);
     res.json({ ok: true });
   });
   admin.post('/logout', (req, res) => {
@@ -211,6 +240,68 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
   });
 
   admin.get('/me', (req, res) => res.json({ ok: true }));
+
+  // ---- two-factor sign-in ----
+  const newRecovery = () => Array.from({ length: 8 }, () => crypto.randomBytes(5).toString('hex'));
+  admin.get('/2fa', (req, res) => {
+    const t = secretSetting('_totp');
+    res.json({ enabled: !!t, recoveryLeft: t ? (t.recovery || []).length : 0 });
+  });
+  admin.post('/2fa/setup', async (req, res) => {
+    if (secretSetting('_totp')) return res.status(400).json({ error: 'Two-factor sign-in is already on.' });
+    const sec = newSecret();
+    setSettings(db, { _totpPending: sec });
+    const host = String(req.headers.host || 'panel').replace(/:\d+$/, '');
+    const url = otpauthUrl(sec, `admin@${host}`);
+    res.json({ secret: sec, url, qr: await QRCode.toString(url, { type: 'svg', margin: 1 }) });
+  });
+  admin.post('/2fa/enable', (req, res) => {
+    const sec = secretSetting('_totpPending');
+    if (!sec) return res.status(400).json({ error: 'Start again.' });
+    const step = matchStep(sec, req.body?.code);
+    if (step < 0) return res.status(400).json({ error: 'That code is not right. Check the time on your phone is set automatically.' });
+    const recovery = newRecovery();
+    setSettings(db, { _totp: { secret: sec, lastStep: step, recovery: recovery.map(sha256) } });
+    delSetting('_totpPending');
+    setCookie(req, res, makeToken(), 30 * 86400);
+    log(req, 'Turned on two-factor sign-in');
+    res.json({ ok: true, recovery });
+  });
+  admin.post('/2fa/disable', (req, res) => {
+    if (!checkPassword(str(req.body?.password, 200), adminHash())) return res.status(400).json({ error: 'Wrong password.' });
+    delSetting('_totp');
+    setCookie(req, res, makeToken(), 30 * 86400);
+    log(req, 'Turned off two-factor sign-in');
+    res.json({ ok: true });
+  });
+  admin.post('/2fa/recovery', (req, res) => {
+    const t = secretSetting('_totp');
+    if (!t) return res.status(400).json({ error: 'Two-factor sign-in is off.' });
+    if (matchStep(t.secret, req.body?.code, t.lastStep ?? -1) < 0) return res.status(400).json({ error: 'That code is not right.' });
+    const recovery = newRecovery();
+    setSettings(db, { _totp: { ...t, recovery: recovery.map(sha256) } });
+    log(req, 'Made new recovery codes');
+    res.json({ ok: true, recovery });
+  });
+
+  // ---- database backups ----
+  admin.get('/backups', (req, res) => res.json(listBackups(dataDir)));
+  admin.post('/backups', async (req, res) => {
+    try {
+      const name = await makeBackup(db, dataDir);
+      log(req, 'Made a backup', null, name);
+      res.json({ ok: true, name });
+    } catch (e) {
+      res.status(500).json({ error: `Backup failed: ${e.message}` });
+    }
+  });
+  admin.get('/backups/:name', (req, res) => {
+    if (!isBackupName(req.params.name)) return res.status(404).json({ error: 'Not found' });
+    const file = path.join(backupDir(dataDir), req.params.name);
+    if (!fs.existsSync(file)) return res.status(404).json({ error: 'Not found' });
+    log(req, 'Downloaded a backup', null, req.params.name);
+    res.download(file);
+  });
   admin.post('/password', (req, res) => {
     const pw = str(req.body?.password, 200);
     if (pw.length < 8) return res.status(400).json({ error: 'Use at least 8 characters.' });
@@ -724,12 +815,14 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const { app } = createApp({
-    dataDir: process.env.DATA_DIR || path.join(here, '..', 'data'),
+  const dataDir = process.env.DATA_DIR || path.join(here, '..', 'data');
+  const { app, db } = createApp({
+    dataDir,
     adminPassword: process.env.ADMIN_PASSWORD,
     sessionSecret: process.env.SESSION_SECRET,
     trustProxy: process.env.TRUST_PROXY === '1',
   });
   const port = +process.env.PORT || 3000;
   app.listen(port, () => console.log(`VIP panel listening on :${port}`));
+  scheduleBackups(db, dataDir, (e) => console.error('Backup failed:', e));
 }
