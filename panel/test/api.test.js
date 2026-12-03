@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp, normMac } from '../src/server.js';
+import { codeAt, stepOf, base32Decode, base32Encode } from '../src/totp.js';
 
 async function start() {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vip-panel-'));
@@ -22,7 +23,7 @@ async function start() {
     if (sc) cookie = sc.split(';')[0];
     return { status: r.status, body: await r.json() };
   };
-  return { server, call };
+  return { server, call, base, dataDir, cookie: () => cookie, setCookie: (c) => (cookie = c) };
 }
 
 const hello = (mac, extra = {}) => ({ mac, secret: 'device-secret-0123456789', model: 'Test TV', version: '0.4.40', versionCode: 140, ...extra });
@@ -232,6 +233,76 @@ test('customers, bulk actions, moving a device, activity log', async () => {
     assert.ok(actions.includes('Signed in'));
     r = await call('/admin/api/activity?mac=0B:00:00:00:00:03');
     assert.equal(r.body[0].action, 'Moved from another device');
+  } finally {
+    server.close();
+  }
+});
+
+test('totp codes match RFC 6238', () => {
+  // RFC 6238 test secret "12345678901234567890", T = 59 s -> 94287082 (8 digits); last 6 digits.
+  const sec = base32Encode(Buffer.from('12345678901234567890'));
+  assert.equal(base32Decode(sec).toString(), '12345678901234567890');
+  assert.equal(codeAt(sec, 1), '287082');
+  assert.equal(codeAt(sec, Math.floor(1111111109 / 30)), '081804');
+});
+
+test('two-factor sign-in and backups', async () => {
+  const { server, call, base, dataDir, cookie, setCookie } = await start();
+  try {
+    let r = await call('/admin/api/login', 'POST', { password: 'secret-pass' });
+    assert.equal(r.status, 200);
+    assert.deepEqual((await call('/admin/api/2fa')).body, { enabled: false, recoveryLeft: 0 });
+    r = await call('/admin/api/2fa/setup', 'POST', {});
+    assert.match(r.body.url, /^otpauth:\/\/totp\//);
+    assert.match(r.body.qr, /<svg/);
+    const sec = r.body.secret;
+    r = await call('/admin/api/2fa/enable', 'POST', { code: '000000' === codeAt(sec, stepOf()) ? '111111' : '000000' });
+    assert.equal(r.status, 400);
+    r = await call('/admin/api/2fa/enable', 'POST', { code: codeAt(sec, stepOf()) });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.recovery.length, 8);
+    const recovery = r.body.recovery;
+    // The session that turned it on stays signed in; old cookies stop working.
+    assert.equal((await call('/admin/api/me')).status, 200);
+    assert.equal((await call('/admin/api/settings')).body._totp, undefined);
+
+    setCookie('');
+    r = await call('/admin/api/login', 'POST', { password: 'secret-pass' });
+    assert.equal(r.status, 401);
+    assert.equal(r.body.need2fa, true);
+    // The code used to turn it on cannot be used again.
+    r = await call('/admin/api/login', 'POST', { password: 'secret-pass', code: codeAt(sec, stepOf()) });
+    assert.equal(r.status, 401);
+    r = await call('/admin/api/login', 'POST', { password: 'secret-pass', code: codeAt(sec, stepOf() + 1) });
+    assert.equal(r.status, 200);
+    setCookie('');
+    r = await call('/admin/api/login', 'POST', { password: 'secret-pass', code: recovery[0] });
+    assert.equal(r.status, 200);
+    assert.equal((await call('/admin/api/2fa')).body.recoveryLeft, 7);
+    setCookie('');
+    r = await call('/admin/api/login', 'POST', { password: 'secret-pass', code: recovery[0] });
+    assert.equal(r.status, 401);
+    r = await call('/admin/api/login', 'POST', { password: 'secret-pass', code: recovery[1] });
+    assert.equal(r.status, 200);
+
+    assert.equal((await call('/admin/api/2fa/disable', 'POST', { password: 'nope' })).status, 400);
+    assert.equal((await call('/admin/api/2fa/disable', 'POST', { password: 'secret-pass' })).status, 200);
+    setCookie('');
+    assert.equal((await call('/admin/api/login', 'POST', { password: 'secret-pass' })).status, 200);
+
+    // Backups
+    r = await call('/admin/api/backups', 'POST', {});
+    assert.equal(r.status, 200);
+    const list = (await call('/admin/api/backups')).body;
+    assert.equal(list.length, 1);
+    assert.ok(fs.existsSync(path.join(dataDir, 'backups', list[0].name)));
+    const dl = await fetch(`${base}/admin/api/backups/${list[0].name}`, { headers: { cookie: cookie() } });
+    assert.equal(dl.status, 200);
+    assert.equal(Buffer.from(await dl.arrayBuffer()).subarray(0, 15).toString(), 'SQLite format 3');
+    assert.equal((await call('/admin/api/backups/..%2Fpanel.db')).status, 404);
+    const acts = (await call('/admin/api/activity')).body.map((a) => a.action);
+    assert.ok(acts.includes('Turned on two-factor sign-in'));
+    assert.ok(acts.includes('Made a backup'));
   } finally {
     server.close();
   }

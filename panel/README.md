@@ -48,7 +48,8 @@ if the VPS IP changes, set a repository variable `VPS_HOST`.
 ## Day to day
 
 - **Update the panel by hand:** `bash /opt/vip-player/panel/deploy.sh`
-- **Back up:** copy `/opt/vip-player/panel/data/` (one SQLite file holds everything).
+- **Backups:** the panel copies its database every day to `/opt/vip-player/panel/data/backups/` and keeps the last 14. Settings → Backups downloads one. To restore: `docker compose stop panel`, copy the backup over `data/panel.db` (delete `panel.db-wal` and `panel.db-shm`), `docker compose start panel`.
+- **Lost the two-factor phone and the recovery codes:** `cd /opt/vip-player/panel && docker compose exec panel node src/reset-2fa.js`
 - **Logs:** `cd /opt/vip-player/panel && docker compose logs -f panel`
 - **Forgot the password:** `cd /opt/vip-player/panel && docker compose exec panel node -e "const D=require('better-sqlite3');new D('/data/panel.db').prepare(\"DELETE FROM settings WHERE key='_adminHash'\").run()" && docker compose restart panel`
   then the `ADMIN_PASSWORD` in `.env` works again.

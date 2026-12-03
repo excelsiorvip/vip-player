@@ -49,7 +49,7 @@ async function api(path, { method = 'GET', body } = {}) {
     renderLogin();
     throw new Error('Sign in again.');
   }
-  if (!res.ok) throw new Error(data.error || `Server error (${res.status})`);
+  if (!res.ok) throw Object.assign(new Error(data.error || `Server error (${res.status})`), { data });
   return data;
 }
 
@@ -118,23 +118,32 @@ function setBadge(n) {
 }
 
 // ---------- login ----------
-function renderLogin(err = '') {
+// The password is kept in memory only between the password step and the code step.
+function renderLogin(err = '', pending = null) {
   $app.innerHTML = `
   <div class="login"><form class="card stack" id="login">
     <div class="brand"><div class="logo">VIP</div><div><h1>VIP Player Panel</h1><div class="dim small">Admin sign-in</div></div></div>
-    <label>Password<input name="password" type="password" autocomplete="current-password" required autofocus></label>
+    ${pending
+      ? `<label>6-digit code from your authenticator app<input name="code" class="mono otp" inputmode="numeric" autocomplete="one-time-code" maxlength="20" required autofocus></label>
+         <div class="dim small">Lost your phone? Type one of your recovery codes instead.</div>`
+      : '<label>Password<input name="password" type="password" autocomplete="current-password" required autofocus></label>'}
     ${err ? `<div class="err">${esc(err)}</div>` : ''}
-    <button class="primary" type="submit">Sign in</button>
+    <button class="primary" type="submit">${pending ? 'Verify' : 'Sign in'}</button>
+    ${pending ? '<button type="button" class="ghost" id="back">Back</button>' : ''}
   </form></div>`;
+  document.getElementById('back')?.addEventListener('click', () => renderLogin());
   document.getElementById('login').onsubmit = async (e) => {
     e.preventDefault();
-    const btn = e.target.querySelector('button');
+    const btn = e.target.querySelector('button[type=submit]');
     btn.disabled = true;
+    const f = new FormData(e.target);
+    const password = pending ?? f.get('password');
     try {
-      await api('/login', { method: 'POST', body: { password: new FormData(e.target).get('password') } });
+      await api('/login', { method: 'POST', body: { password, code: pending ? f.get('code') : undefined } });
       route();
     } catch (ex) {
-      renderLogin(ex.message);
+      if (ex.data?.need2fa) renderLogin(pending ? ex.message : '', password);
+      else renderLogin(ex.message);
     }
   };
 }
@@ -976,7 +985,11 @@ async function pageSettings() {
         <label>Repeat it<input type="password" name="p2" minlength="8" required autocomplete="new-password"></label></div>
         <div><button type="submit">Change password</button></div>
       </form>
+      <div class="card stack" id="tfa"></div>
+      <div class="card stack" id="bk"></div>
     </div>`);
+  drawTwoFactor();
+  drawBackups();
   document.getElementById('f').onsubmit = async (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
@@ -994,6 +1007,89 @@ async function pageSettings() {
       toast('Password changed.');
       e.target.reset();
     } catch (ex) { toast(ex.message, true); }
+  };
+}
+
+function recoveryHtml(codes) {
+  return `<div class="note">Save these recovery codes somewhere safe (a note on your computer or a photo). Each one signs you in once if you lose your phone.</div>
+    <div class="codes mono">${codes.map((c) => `<span>${esc(c)}</span>`).join('')}</div>
+    <div class="row"><button type="button" id="copyrec">Copy codes</button></div>`;
+}
+function bindCopy(root, codes) {
+  root.querySelector('#copyrec').onclick = () => navigator.clipboard.writeText(codes.join('\n')).then(() => toast('Copied.'), () => toast('Select the codes and copy them.', true));
+}
+
+async function drawTwoFactor() {
+  const el = document.getElementById('tfa');
+  const t = await api('/2fa');
+  el.innerHTML = `
+    <div class="row"><h2 style="flex:1">Two-factor sign-in</h2><span class="pill ${t.enabled ? 'active' : 'inactive'}">${t.enabled ? 'On' : 'Off'}</span></div>
+    <div class="dim small">${t.enabled
+      ? `Signing in needs your password and a 6-digit code from your phone. ${t.recoveryLeft} recovery ${t.recoveryLeft === 1 ? 'code' : 'codes'} left.`
+      : 'Ask for a 6-digit code from an app on your phone (Google Authenticator, Microsoft Authenticator, Authy) when signing in, so a stolen password is not enough.'}</div>
+    <div class="row">${t.enabled
+      ? '<button id="newrec">New recovery codes</button><button class="danger" id="off">Turn off</button>'
+      : '<button class="primary" id="on">Turn on</button>'}</div>`;
+  el.querySelector('#on')?.addEventListener('click', async () => {
+    let setup;
+    try { setup = await api('/2fa/setup', { method: 'POST' }); } catch (ex) { return toast(ex.message, true); }
+    dialog(`
+      <h2>Turn on two-factor sign-in</h2>
+      <div class="dim small">1. Open your authenticator app and add an account by scanning this code.</div>
+      <div class="qrbox">${setup.qr}</div>
+      <div class="dim small">Can't scan? Enter this key: <span class="mono" style="color:var(--text);word-break:break-all">${esc(setup.secret.match(/.{1,4}/g).join(' '))}</span></div>
+      <label>2. Type the 6-digit code the app shows<input name="code" class="mono otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label>`,
+    async (fd) => {
+      const r = await api('/2fa/enable', { method: 'POST', body: { code: fd.get('code') } });
+      const d = dialog(`<h2>Two-factor sign-in is on</h2>${recoveryHtml(r.recovery)}`, async () => {}, 'Done');
+      d.querySelector('[data-cancel]').hidden = true;
+      bindCopy(d, r.recovery);
+      drawTwoFactor();
+    }, 'Turn on');
+  });
+  el.querySelector('#off')?.addEventListener('click', () => dialog(`
+    <h2>Turn off two-factor sign-in</h2>
+    <label>Your password<input name="password" type="password" autocomplete="current-password" required></label>`,
+  async (fd) => {
+    await api('/2fa/disable', { method: 'POST', body: { password: fd.get('password') } });
+    toast('Two-factor sign-in is off.');
+    drawTwoFactor();
+  }, 'Turn off'));
+  el.querySelector('#newrec')?.addEventListener('click', () => dialog(`
+    <h2>New recovery codes</h2>
+    <div class="dim small">Your old recovery codes stop working.</div>
+    <label>6-digit code from your authenticator app<input name="code" class="mono otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label>`,
+  async (fd) => {
+    const r = await api('/2fa/recovery', { method: 'POST', body: { code: fd.get('code') } });
+    const d = dialog(`<h2>New recovery codes</h2>${recoveryHtml(r.recovery)}`, async () => {}, 'Done');
+    d.querySelector('[data-cancel]').hidden = true;
+    bindCopy(d, r.recovery);
+    drawTwoFactor();
+  }, 'Make new codes'));
+}
+
+const fmtSize = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
+async function drawBackups() {
+  const el = document.getElementById('bk');
+  const list = await api('/backups');
+  el.innerHTML = `
+    <div class="row"><h2 style="flex:1">Backups</h2><button id="bknow">Back up now</button></div>
+    <div class="dim small">The panel copies its database every day and keeps the last 14 copies on the server. Download one now and then to keep a copy off the server too.</div>
+    ${list.length ? `<table class="table"><tbody>${list.map((b) => `
+      <tr><td>${esc(new Date(b.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }))}</td>
+      <td class="dim small">${fmtSize(b.size)}</td>
+      <td style="text-align:right"><a class="btn xs" href="/admin/api/backups/${encodeURIComponent(b.name)}" download>Download</a></td></tr>`).join('')}</tbody></table>`
+      : '<div class="dim small">No backup yet. The first one is made a minute after the panel starts.</div>'}`;
+  el.querySelector('#bknow').onclick = async (e) => {
+    e.target.disabled = true;
+    try {
+      await api('/backups', { method: 'POST' });
+      toast('Backup made.');
+      drawBackups();
+    } catch (ex) {
+      e.target.disabled = false;
+      toast(ex.message, true);
+    }
   };
 }
 
