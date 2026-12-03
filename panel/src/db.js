@@ -77,6 +77,10 @@ const MIGRATIONS = [
     created_at  INTEGER NOT NULL
   );
   `,
+  // 3: customer phone number (for WhatsApp reminders).
+  `
+  ALTER TABLE devices ADD COLUMN phone TEXT NOT NULL DEFAULT '';
+  `,
 ];
 
 export function openDb(dataDir) {

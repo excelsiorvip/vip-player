@@ -56,6 +56,67 @@ async function api(path, { method = 'GET', body } = {}) {
 const stateLabel = { active: 'Active', trial: 'Trial', blocked: 'Blocked', inactive: 'Not activated', expired: 'Expired' };
 const pill = (st) => `<span class="pill ${st}">${stateLabel[st] || st}</span>`;
 
+// ---------- new-device alert ----------
+const ls = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode */ } },
+};
+const soundOn = () => ls.get('vip_sound') !== '0';
+let audio;
+function beep() {
+  try {
+    audio ||= new (window.AudioContext || window.webkitAudioContext)();
+    const t = audio.currentTime;
+    [880, 1320].forEach((hz, i) => {
+      const o = audio.createOscillator();
+      const g = audio.createGain();
+      o.frequency.value = hz;
+      g.gain.setValueAtTime(0.0001, t + i * 0.18);
+      g.gain.exponentialRampToValueAtTime(0.25, t + i * 0.18 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.18 + 0.16);
+      o.connect(g).connect(audio.destination);
+      o.start(t + i * 0.18);
+      o.stop(t + i * 0.18 + 0.17);
+    });
+  } catch { /* no audio */ }
+}
+
+let knownPending = null;
+let watching = false;
+/** Every 10 seconds: new devices waiting for activation ring, show a toast and a badge. */
+function watchPending() {
+  if (watching) return;
+  watching = true;
+  const tick = async () => {
+    try {
+      const list = await fetch('/admin/api/devices?state=inactive', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null));
+      if (list) {
+        const macs = new Set(list.map((d) => d.mac));
+        const fresh = knownPending ? list.filter((d) => !knownPending.has(d.mac)) : [];
+        knownPending = macs;
+        setBadge(list.length);
+        if (fresh.length) {
+          if (soundOn()) beep();
+          toast(`New device waiting: ${fresh.map((d) => fmtCode(d.code)).join(', ')}`);
+          // On the Devices page, redraw it so the list, numbers and cards include the new device.
+          if (document.getElementById('pending') && !document.querySelector('dialog[open]')) route();
+          if (document.hidden) document.title = `(${list.length}) VIP Player Panel`;
+        }
+      }
+    } catch { /* offline: try again next time */ }
+    setTimeout(tick, 10000);
+  };
+  setTimeout(tick, 10000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) document.title = 'VIP Player Panel'; });
+}
+function setBadge(n) {
+  const el = document.getElementById('waitbadge');
+  if (el) {
+    el.textContent = n ? String(n) : '';
+    el.hidden = !n;
+  }
+}
+
 // ---------- login ----------
 function renderLogin(err = '') {
   $app.innerHTML = `
@@ -86,7 +147,7 @@ function shell(active, body) {
     <aside class="side">
       <div class="brand"><div class="logo">VIP</div><b>VIP Panel</b></div>
       <nav class="nav">
-        ${link('devices', 'Devices')}
+        ${link('devices', 'Devices <span class="badge" id="waitbadge" hidden></span>')}
         ${link('library', 'Playlists')}
         ${link('offers', 'Offers')}
         ${link('messages', 'Messages')}
@@ -98,6 +159,8 @@ function shell(active, body) {
     </aside>
     <main>${body}</main>
   </div>`;
+  watchPending();
+  if (knownPending) setBadge(knownPending.size);
   document.getElementById('signout').onclick = async (e) => {
     e.preventDefault();
     await api('/logout', { method: 'POST' }).catch(() => {});
@@ -153,48 +216,168 @@ function dialog(html, onSubmit, submitLabel = 'Save') {
 }
 
 // ---------- devices ----------
+const DEV_FILTERS = [
+  ['', 'All'], ['inactive', 'Waiting'], ['trial', 'Trial'], ['active', 'Active'],
+  ['expiring', 'Expiring this week'], ['expired', 'Expired'], ['blocked', 'Blocked'],
+];
+const isExpiring = (d) => (d.state === 'active' || d.state === 'trial') && d.expires && d.expires - Date.now() < 7 * DAY;
+
+// WhatsApp links: to a customer's number, or (no number) WhatsApp's own chat picker.
+const waLink = (phone, text) => `https://wa.me/${phone ? String(phone).replace(/\D/g, '') : ''}?text=${encodeURIComponent(text)}`;
+const reminderText = (d) => d.state === 'expired'
+  ? `Hi${d.name ? ' ' + d.name : ''}, your VIP Player subscription has ended. Reply here to renew. Code: ${fmtCode(d.code)}`
+  : `Hi${d.name ? ' ' + d.name : ''}, your VIP Player subscription ends on ${fmtDate(d.expires)}. Reply here to renew. Code: ${fmtCode(d.code)}`;
+const activatedText = (d) => `Your VIP Player is ${d.state === 'trial' ? 'on a free trial' : 'activated'} until ${fmtDate(d.expires)}. Enjoy!`;
+
+/** Activates a device with the panel defaults; returns the updated device. */
+async function quickActivate(mac, body) {
+  const s = await settingsCached();
+  return api('/devices/' + encodeURIComponent(mac) + '/activate', { method: 'POST', body: { templateId: s.defaultTemplate || null, ...body } });
+}
+let settingsCache = null;
+async function settingsCached(fresh = false) {
+  if (!settingsCache || fresh) settingsCache = await api('/settings');
+  return settingsCache;
+}
+
+function pendingCards(list, s) {
+  if (!list.length) return '';
+  return `<div class="card stack pending">
+    <div class="row"><h2 style="flex:1">Waiting for activation</h2><span class="dim small">${list.length} ${list.length === 1 ? 'device' : 'devices'}</span></div>
+    <div class="pgrid">${list.map((d) => `
+      <div class="pcard" data-mac="${esc(d.mac)}">
+        <a class="pcode mono" href="#/device/${encodeURIComponent(d.mac)}" title="Open this device">${esc(fmtCode(d.code))}</a>
+        <div class="dim small">${esc(d.model) || 'Unknown device'} · ${ago(d.created)}</div>
+        <div class="row">
+          <button data-ptrial="${s.defaultTrialDays}">Trial ${s.defaultTrialDays} ${s.defaultTrialDays === 1 ? 'day' : 'days'}</button>
+          <button class="primary" data-pact="${s.defaultMonths}">Activate ${s.defaultMonths} mo</button>
+        </div>
+        <label class="check small"><input type="checkbox" data-wa checked> Then reply on WhatsApp</label>
+      </div>`).join('')}
+    </div></div>`;
+}
+
+function bindPending(root) {
+  root.querySelectorAll('.pcard').forEach((c) => {
+    const mac = c.dataset.mac;
+    const go = async (body) => {
+      // Open the WhatsApp window now (inside the click) so pop-up blockers allow it.
+      const wa = c.querySelector('[data-wa]').checked ? window.open('about:blank', '_blank') : null;
+      try {
+        const d = await quickActivate(mac, body);
+        toast(`${fmtCode(d.code)} ${d.state === 'trial' ? 'on trial' : 'active'} until ${fmtDate(d.expires)}. The TV opens within seconds.`);
+        if (wa) wa.location.href = waLink(d.phone, activatedText(d));
+        route();
+      } catch (ex) {
+        if (wa) wa.close();
+        toast(ex.message, true);
+      }
+    };
+    c.querySelector('[data-ptrial]').onclick = (e) => go({ kind: 'trial', days: +e.target.dataset.ptrial });
+    c.querySelector('[data-pact]').onclick = (e) => go({ kind: 'active', months: +e.target.dataset.pact });
+  });
+}
+
+function barChart(series) {
+  const max = Math.max(1, ...series.map((x) => x.count));
+  return `<div class="bars">${series.map((x, i) => {
+    const d = new Date(x.day + 'T12:00:00');
+    const label = i % 2 === series.length % 2 ? '' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+    return `<div class="bar" title="${esc(d.toLocaleDateString())}: ${x.count} new">
+      <span class="bn">${x.count || ''}</span><i style="height:${Math.round((x.count / max) * 100)}%"></i><span class="bl">${esc(label)}</span></div>`;
+  }).join('')}</div>`;
+}
+
 async function pageDevices() {
-  const [stats, devices] = await Promise.all([api('/stats'), api('/devices')]);
+  const [stats, devices, s] = await Promise.all([api('/stats'), api('/devices'), settingsCached(true)]);
   const q = sessionStorage.getItem('vip_q') || '';
-  const f = sessionStorage.getItem('vip_f') || '';
+  let f = sessionStorage.getItem('vip_f') || '';
+  if (!DEV_FILTERS.some(([k]) => k === f)) f = '';
+  const pending = devices.filter((d) => d.state === 'inactive').sort((a, b) => b.created - a.created);
+  knownPending = new Set(pending.map((d) => d.mac));
+  const tile = (n, label, filter) => `<button class="stat" data-filter="${filter}"><b>${n}</b><span>${label}</span></button>`;
   shell('devices', `
-    <div class="head"><h1 class="grow">Devices</h1><button class="primary" id="add">Add device</button></div>
-    <div class="stats">
-      <div class="stat"><b>${stats.total}</b><span>Devices · ${stats.online24h} online today</span></div>
-      <div class="stat"><b>${stats.active}</b><span>Active</span></div>
-      <div class="stat"><b>${stats.trial}</b><span>On trial</span></div>
-      <div class="stat"><b>${stats.expiring}</b><span>Expire within 7 days</span></div>
+    <div class="head"><h1 class="grow">Devices</h1>
+      <button class="ghost" id="sound" title="Sound when a new device is waiting">${soundOn() ? '🔔' : '🔕'}</button>
+      <button class="primary" id="add">Add device</button></div>
+    <div id="pending">${pendingCards(pending, s)}</div>
+    <div class="stats six">
+      ${tile(stats.total, `Devices · ${stats.online24h} online today`, '')}
+      ${tile(stats.active, 'Active', 'active')}
+      ${tile(stats.trial, 'On trial', 'trial')}
+      ${tile(stats.expiring, 'Expire within 7 days', 'expiring')}
+      ${tile(stats.expired, 'Expired', 'expired')}
+      ${tile(stats.pending, 'Waiting for activation', 'inactive')}
+    </div>
+    <div class="card" style="margin-bottom:14px">
+      <div class="row"><h3 style="flex:1">New devices, last 14 days</h3><span class="dim small">${stats.newPerDay.reduce((a, x) => a + x.count, 0)} total</span></div>
+      ${barChart(stats.newPerDay)}
     </div>
     <div class="card">
-      <div class="row" style="margin-bottom:8px">
-        <input id="q" placeholder="Activation code, MAC, customer name or note" value="${esc(q)}" style="flex:1;min-width:200px" autofocus>
-        <select id="f" style="width:auto">
-          <option value="">All</option>
-          ${Object.entries(stateLabel).map(([k, v]) => `<option value="${k}" ${f === k ? 'selected' : ''}>${v}</option>`).join('')}
-        </select>
-      </div>
-      <table class="table"><thead><tr><th>Code</th><th class="hide-sm">MAC</th><th>Customer</th><th class="hide-sm">Device</th><th class="hide-sm">Last online</th><th>Expires</th><th>Status</th></tr></thead>
+      <input id="q" placeholder="Code, MAC, customer name, phone or note" value="${esc(q)}" autocomplete="off" style="margin-bottom:10px">
+      <div class="chips" id="chips">${DEV_FILTERS.map(([k, v]) => `<button data-f="${k}" class="${f === k ? 'on' : ''}">${v}</button>`).join('')}</div>
+      <table class="table cards"><thead><tr><th>Code</th><th>MAC</th><th>Customer</th><th>Device</th><th>Last online</th><th>Expires</th><th>Status</th><th></th></tr></thead>
       <tbody id="rows"></tbody></table>
     </div>`);
+  bindPending(document.getElementById('pending'));
   const rows = document.getElementById('rows');
   let lastList = [];
   const draw = () => {
     const term = document.getElementById('q').value.trim().toLowerCase();
     const flat = term.replace(/[:\-\s]/g, '');
-    const st = document.getElementById('f').value;
-    const digits = term.replace(/\s/g, '');
-    const list = devices.filter((d) => (!st || d.state === st) && (!term || (d.code && /^\d+$/.test(digits) && d.code.startsWith(digits)) || d.mac.replace(/:/g, '').toLowerCase().includes(flat) || d.name.toLowerCase().includes(term) || d.notes.toLowerCase().includes(term)));
+    const digits = term.replace(/[\s+()-]/g, '');
+    const list = devices.filter((d) => (!f || (f === 'expiring' ? isExpiring(d) : d.state === f)) && (!term ||
+      (d.code && /^\d+$/.test(digits) && d.code.startsWith(digits)) ||
+      (d.phone && /^\d+$/.test(digits) && digits.length >= 3 && d.phone.includes(digits)) ||
+      d.mac.replace(/:/g, '').toLowerCase().includes(flat) || d.name.toLowerCase().includes(term) || d.notes.toLowerCase().includes(term)));
     lastList = list;
     rows.innerHTML = list.length
-      ? list.map((d) => `<tr class="click" data-mac="${esc(d.mac)}"><td class="mono code">${esc(fmtCode(d.code))}</td><td class="mono hide-sm">${esc(d.mac)}</td>
-          <td>${esc(d.name) || '<span class="dim">No name</span>'}</td>
-          <td class="hide-sm small">${esc(d.model) || '<span class="dim">Not seen yet</span>'}${d.version ? `<div class="dim">v${esc(d.version)}</div>` : ''}</td>
-          <td class="hide-sm small">${ago(d.lastSeen)}</td>
-          <td>${fmtDate(d.expires)}</td><td>${pill(d.state)}</td></tr>`).join('')
-      : `<tr><td colspan="7" class="empty">${devices.length ? 'No device matches.' : 'No devices yet. They appear here by themselves the first time the app opens.'}</td></tr>`;
-    rows.querySelectorAll('tr[data-mac]').forEach((tr) => (tr.onclick = () => (location.hash = '#/device/' + encodeURIComponent(tr.dataset.mac))));
+      ? list.map((d) => {
+        const remind = d.state === 'expired' || isExpiring(d);
+        return `<tr class="click" data-mac="${esc(d.mac)}">
+          <td class="mono code" data-l="Code">${esc(fmtCode(d.code))}</td>
+          <td class="mono small" data-l="MAC">${esc(d.mac)}</td>
+          <td data-l="Customer">${esc(d.name) || '<span class="dim">No name</span>'}${d.phone ? `<div class="dim small">+${esc(d.phone)}</div>` : ''}</td>
+          <td class="small" data-l="Device">${esc(d.model) || '<span class="dim">Not seen yet</span>'}${d.version ? `<div class="dim">v${esc(d.version)}</div>` : ''}</td>
+          <td class="small" data-l="Last online">${ago(d.lastSeen)}</td>
+          <td data-l="Expires">${fmtDate(d.expires)}</td>
+          <td data-l="Status">${pill(d.state)}</td>
+          <td class="acts" data-l="">
+            ${d.state === 'blocked' ? '' : [1, 3, 12].map((m) => `<button class="xs" data-ext="${m}" title="Add ${m} ${m === 1 ? 'month' : 'months'}">+${m}m</button>`).join('')}
+            ${remind ? `<a class="btn xs wa" target="_blank" rel="noopener" href="${esc(waLink(d.phone, reminderText(d)))}" title="Send a renewal reminder on WhatsApp">WhatsApp</a>` : ''}
+          </td></tr>`;
+      }).join('')
+      : `<tr><td colspan="8" class="empty">${devices.length ? 'No device matches.' : 'No devices yet. They appear here by themselves the first time the app opens.'}</td></tr>`;
+    rows.querySelectorAll('tr[data-mac]').forEach((tr) => (tr.onclick = (e) => {
+      if (e.target.closest('.acts')) return;
+      location.hash = '#/device/' + encodeURIComponent(tr.dataset.mac);
+    }));
+    rows.querySelectorAll('[data-ext]').forEach((b) => (b.onclick = async (e) => {
+      e.stopPropagation();
+      const mac = b.closest('tr').dataset.mac;
+      b.disabled = true;
+      try {
+        const d = await api('/devices/' + encodeURIComponent(mac) + '/activate', { method: 'POST', body: { kind: 'active', months: +b.dataset.ext } });
+        toast(`${fmtCode(d.code)} active until ${fmtDate(d.expires)}.`);
+        route();
+      } catch (ex) {
+        b.disabled = false;
+        toast(ex.message, true);
+      }
+    }));
   };
   draw();
+  const setFilter = (k) => {
+    f = k;
+    sessionStorage.setItem('vip_f', k);
+    document.querySelectorAll('#chips [data-f]').forEach((c) => c.classList.toggle('on', c.dataset.f === k));
+    draw();
+  };
+  document.querySelectorAll('#chips [data-f]').forEach((c) => (c.onclick = () => setFilter(c.dataset.f)));
+  document.querySelectorAll('.stat[data-filter]').forEach((c) => (c.onclick = () => {
+    setFilter(c.dataset.filter);
+    document.getElementById('q').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }));
   document.getElementById('q').oninput = (e) => {
     sessionStorage.setItem('vip_q', e.target.value);
     draw();
@@ -206,9 +389,12 @@ async function pageDevices() {
       location.hash = '#/device/' + encodeURIComponent(lastList[0].mac);
     }
   };
-  document.getElementById('f').onchange = (e) => {
-    sessionStorage.setItem('vip_f', e.target.value);
-    draw();
+  document.getElementById('sound').onclick = (e) => {
+    const on = !soundOn();
+    ls.set('vip_sound', on ? '1' : '0');
+    e.target.textContent = on ? '🔔' : '🔕';
+    if (on) beep();
+    toast(on ? 'Sound on for new devices.' : 'Sound off.');
   };
   document.getElementById('add').onclick = () => dialog(`
     <h2>Add device</h2>
@@ -257,6 +443,7 @@ async function pageDevice(mac) {
         <h2>Customer and subscription</h2>
         <div class="grid2">
           <label>Customer name<input name="name" value="${esc(d.name)}"></label>
+          <label>WhatsApp / phone, with country code<input name="phone" inputmode="tel" value="${esc(d.phone ? '+' + d.phone : '')}" placeholder="+44 7700 900123"></label>
           <label>Status
             <select name="status">
               <option value="active" ${d.status === 'active' ? 'selected' : ''}>Active</option>
@@ -271,7 +458,9 @@ async function pageDevice(mac) {
           </label>
         </div>
         <label>Notes (only you see these)<textarea name="notes">${esc(d.notes)}</textarea></label>
-        <div class="row"><button class="primary" type="submit">Save changes</button><span style="flex:1"></span><button type="button" class="danger" id="del">Delete device</button></div>
+        <div class="row"><button class="primary" type="submit">Save changes</button>
+          ${d.state !== 'blocked' && d.state !== 'inactive' ? `<a class="btn wa" target="_blank" rel="noopener" href="${esc(waLink(d.phone, reminderText(d)))}">Renewal reminder on WhatsApp</a>` : ''}
+          <span style="flex:1"></span><button type="button" class="danger" id="del">Delete device</button></div>
       </form>
 
       <div class="card stack">
@@ -310,7 +499,7 @@ async function pageDevice(mac) {
     e.preventDefault();
     const f = new FormData(form);
     try {
-      await api('/devices/' + encodeURIComponent(d.mac), { method: 'PATCH', body: { name: f.get('name'), status: f.get('status'), expires: fromInputDate(f.get('expires')), notes: f.get('notes') } });
+      await api('/devices/' + encodeURIComponent(d.mac), { method: 'PATCH', body: { name: f.get('name'), phone: f.get('phone'), status: f.get('status'), expires: fromInputDate(f.get('expires')), notes: f.get('notes') } });
       toast('Saved. The device picks it up the next time it opens or within 30 minutes.');
       route();
     } catch (ex) { toast(ex.message, true); }

@@ -162,6 +162,23 @@ test('activation code flow', async () => {
     assert.ok(r.body.expires > e1 + 27 * 86400000);
     r = await call('/admin/api/devices/0A:00:00:00:00:01');
     assert.equal(r.body.playlists.length, 1);
+
+    // Phone, search by phone, filters and dashboard numbers.
+    await call('/admin/api/devices/0A:00:00:00:00:01', 'PATCH', { phone: '+44 7700 900999' });
+    r = await call('/admin/api/devices?q=900999');
+    assert.equal(r.body.length, 1);
+    assert.equal(r.body[0].phone, '447700900999');
+    await call('/api/v1/hello', 'POST', hello('0A:00:00:00:00:02'));
+    r = await call('/admin/api/devices?state=inactive');
+    assert.deepEqual(r.body.map((d) => d.mac), ['0A:00:00:00:00:02']);
+    await call('/admin/api/devices/0A:00:00:00:00:01', 'PATCH', { expires: Date.now() + 2 * 86400000 });
+    r = await call('/admin/api/devices?state=expiring');
+    assert.equal(r.body.length, 1);
+    r = await call('/admin/api/stats');
+    assert.equal(r.body.pending, 1);
+    assert.equal(r.body.expiring, 1);
+    assert.equal(r.body.newPerDay.length, 14);
+    assert.equal(r.body.newPerDay[13].count, 2);
   } finally {
     server.close();
   }
