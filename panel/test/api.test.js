@@ -307,3 +307,95 @@ test('two-factor sign-in and backups', async () => {
     server.close();
   }
 });
+
+test('reseller accounts: own devices only, credits, limited rights', async () => {
+  const { server, call, setCookie } = await start();
+  try {
+    let r = await call('/admin/api/login', 'POST', { password: 'secret-pass' });
+    assert.equal(r.status, 200);
+    await call('/admin/api/settings', 'PUT', { newDevices: 'locked', whatsapp: '+44 111' });
+    const tpl = (await call('/admin/api/templates', 'POST', { type: 'XTREAM', name: 'Gold', server: 'http://line.tv', username: 'u', password: 'secretline' })).body.id;
+    r = await call('/admin/api/resellers', 'POST', { username: 'ali', password: 'reseller-pw', name: 'Ali', phone: '+971 50 000', credits: 5 });
+    assert.equal(r.status, 200);
+    const rid = r.body.id;
+    assert.equal((await call('/admin/api/resellers', 'POST', { username: 'ALI', password: 'reseller-pw' })).status, 409);
+
+    // Two TVs open the app; one is the admin's own customer.
+    const a = (await call('/api/v1/hello', 'POST', hello('AA:00:00:00:00:01'))).body;
+    const b = (await call('/api/v1/hello', 'POST', hello('AA:00:00:00:00:02'))).body;
+    await call('/admin/api/devices/AA:00:00:00:00:02/activate', 'POST', { kind: 'active', months: 1 });
+
+    setCookie('');
+    assert.equal((await call('/admin/api/login', 'POST', { username: 'ali', password: 'wrong-pw' })).status, 401);
+    r = await call('/admin/api/login', 'POST', { username: 'ali', password: 'reseller-pw' });
+    assert.equal(r.status, 200);
+    assert.deepEqual((await call('/admin/api/me')).body, { ok: true, role: 'reseller', username: 'ali', name: 'Ali', credits: 5 });
+
+    // Sees nothing until they add a device by its code.
+    assert.equal((await call('/admin/api/devices')).body.length, 0);
+    assert.equal((await call('/admin/api/devices/AA:00:00:00:00:02')).status, 404);
+    assert.equal((await call('/admin/api/devices/claim', 'POST', { code: b.code })).status, 403);
+    assert.equal((await call('/admin/api/devices/claim', 'POST', { code: a.code })).status, 200);
+    assert.equal((await call('/admin/api/devices')).body.length, 1);
+
+    // Admin-only things are refused.
+    assert.equal((await call('/admin/api/settings', 'PUT', { newDevices: 'free' })).status, 403);
+    assert.equal((await call('/admin/api/resellers')).status, 403);
+    assert.equal((await call('/admin/api/backups')).status, 403);
+    assert.equal((await call('/admin/api/devices/AA:00:00:00:00:01', 'DELETE')).status, 403);
+    assert.equal((await call('/admin/api/messages', 'POST', { title: 'Hi all' })).status, 403);
+    assert.equal((await call('/admin/api/devices/bulk', 'POST', { macs: ['AA:00:00:00:00:01'], action: 'delete' })).status, 403);
+    // The library is visible by name only.
+    assert.deepEqual((await call('/admin/api/templates')).body, [{ id: tpl, name: 'Gold', type: 'XTREAM' }]);
+    // No free expiry edits.
+    r = await call('/admin/api/devices/AA:00:00:00:00:01', 'PATCH', { expires: Date.now() + 1e12, status: 'active', name: 'Lounge' });
+    assert.equal(r.body.state, 'inactive');
+    assert.equal(r.body.name, 'Lounge');
+
+    // One free trial, at most 7 days.
+    r = await call('/admin/api/devices/AA:00:00:00:00:01/activate', 'POST', { kind: 'trial', days: 30 });
+    assert.equal(r.status, 200);
+    assert.ok(r.body.expires - Date.now() <= 7 * 86400000 + 1000);
+    assert.equal((await call('/admin/api/devices/AA:00:00:00:00:01/activate', 'POST', { kind: 'trial', days: 3 })).status, 400);
+
+    // Activation costs one credit a month.
+    assert.equal((await call('/admin/api/devices/AA:00:00:00:00:01/activate', 'POST', { kind: 'active', months: 12 })).status, 402);
+    r = await call('/admin/api/devices/AA:00:00:00:00:01/activate', 'POST', { kind: 'active', months: 3, templateId: tpl });
+    assert.equal(r.status, 200);
+    let cr = (await call('/admin/api/credits')).body;
+    assert.equal(cr.credits, 2);
+    assert.equal(cr.log[0].amount, -3);
+    // The provider's line login stays hidden.
+    const det = (await call('/admin/api/devices/AA:00:00:00:00:01')).body;
+    assert.equal(det.playlists[0].password, '');
+    assert.equal(det.playlists[0].fromLibrary, true);
+    assert.equal((await call(`/admin/api/playlists/${det.playlists[0].id}`, 'PUT', { type: 'XTREAM', name: 'x', server: 'http://a.b', username: 'c', password: 'd' })).status, 403);
+    // Bulk extend all-or-nothing on credits.
+    assert.equal((await call('/admin/api/devices/bulk', 'POST', { macs: ['AA:00:00:00:00:01'], action: 'extend', months: 3 })).status, 402);
+    assert.equal((await call('/admin/api/credits')).body.credits, 2);
+
+    // Their customers are their own.
+    r = await call('/admin/api/customers', 'POST', { name: 'Omar', phone: '+971 55', mac: 'AA:00:00:00:00:01' });
+    assert.equal(r.body.devices.length, 1);
+
+    // The TV shows the reseller's WhatsApp.
+    assert.equal((await call('/api/v1/hello', 'POST', hello('AA:00:00:00:00:01'))).body.whatsapp, '97150000');
+    assert.equal((await call('/api/v1/hello', 'POST', hello('AA:00:00:00:00:02'))).body.whatsapp, '44111');
+
+    // Admin: sees everything, tops up, turns the account off.
+    setCookie('');
+    await call('/admin/api/login', 'POST', { password: 'secret-pass' });
+    assert.equal((await call('/admin/api/customers')).body.length, 1);
+    assert.equal((await call(`/admin/api/devices?reseller=${rid}`)).body.length, 1);
+    r = await call(`/admin/api/resellers/${rid}/credits`, 'POST', { amount: 10 });
+    assert.equal(r.body.credits, 12);
+    assert.equal((await call(`/admin/api/resellers/${rid}/credits`, 'POST', { amount: -50 })).status, 400);
+    const acts = (await call('/admin/api/activity')).body;
+    assert.ok(acts.some((x) => x.actor === 'reseller:ali' && x.action === 'Activated 3 months'));
+    await call(`/admin/api/resellers/${rid}`, 'PATCH', { active: false });
+    setCookie('');
+    assert.equal((await call('/admin/api/login', 'POST', { username: 'ali', password: 'reseller-pw' })).status, 403);
+  } finally {
+    server.close();
+  }
+});
