@@ -32,9 +32,22 @@ You need an Ubuntu 22.04/24.04 VPS (1 vCPU, 1 GB RAM is plenty) and a domain or 
    repository variable `PANEL_URL` = `https://panel.example.com`. Every APK built after that checks in with your panel.
    (On a device you can also set it in the app: **Settings → Panel server**.)
 
+## Automatic updates (one-time setup)
+
+After this, every change to `panel/` merged into `main` updates the panel on the VPS by itself, and every merge
+builds and publishes the APK (TVs then offer it through the in-app updater).
+
+1. On the VPS, as root: `cd /opt/vip-player && git pull && bash panel/setup-deploy.sh`
+   It updates the panel now and prints a private key.
+2. In GitHub: **Settings → Secrets and variables → Actions → New repository secret**, name `VPS_SSH_KEY`,
+   value = the printed key (including the `BEGIN` and `END` lines).
+
+The key can only run `panel/deploy.sh` on the server (no shell). The workflow is `.github/workflows/deploy-panel.yml`;
+if the VPS IP changes, set a repository variable `VPS_HOST`.
+
 ## Day to day
 
-- **Update the panel:** `cd /opt/vip-player/panel && git pull && docker compose up -d --build`
+- **Update the panel by hand:** `bash /opt/vip-player/panel/deploy.sh`
 - **Back up:** copy `/opt/vip-player/panel/data/` (one SQLite file holds everything).
 - **Logs:** `cd /opt/vip-player/panel && docker compose logs -f panel`
 - **Forgot the password:** `cd /opt/vip-player/panel && docker compose exec panel node -e "const D=require('better-sqlite3');new D('/data/panel.db').prepare(\"DELETE FROM settings WHERE key='_adminHash'\").run()" && docker compose restart panel`

@@ -3,6 +3,8 @@ name: Build APK
 on:
   push:
     branches: [main]
+    # Panel-only changes deploy the panel (deploy-panel.yml) without a new app version.
+    paths-ignore: ['panel/**', '.github/workflows/deploy-panel.yml']
   pull_request:
   workflow_dispatch:
 
