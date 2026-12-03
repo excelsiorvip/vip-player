@@ -54,6 +54,14 @@ if the VPS IP changes, set a repository variable `VPS_HOST`.
 - **Forgot the password:** `cd /opt/vip-player/panel && docker compose exec panel node -e "const D=require('better-sqlite3');new D('/data/panel.db').prepare(\"DELETE FROM settings WHERE key='_adminHash'\").run()" && docker compose restart panel`
   then the `ADMIN_PASSWORD` in `.env` works again.
 
+## Resellers
+
+Resellers → Add reseller creates a separate login (username + password). On the sign-in page they press "Reseller sign-in".
+A reseller sees only the devices they add with the 6-digit code on the TV and their own customers. Each month they activate uses one credit;
+a free trial (up to 7 days) is possible once per new device. They cannot delete devices, change settings, the playlist library, offers,
+app updates, or message every device, and they never see the logins of library playlists. Their devices show the reseller's WhatsApp on the
+activation screen. Every action is in the Activity log as `reseller:<username>`.
+
 ## How the app uses it
 
 `POST /api/v1/hello` with `{ mac, secret, model, version, versionCode }`. The app sends this at start-up and every

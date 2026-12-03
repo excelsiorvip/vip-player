@@ -104,6 +104,36 @@ const MIGRATIONS = [
   CREATE INDEX activity_at ON activity(at);
   CREATE INDEX activity_mac ON activity(mac);
   `,
+  // 5: reseller accounts with credits. A device or customer with a reseller_id belongs to that reseller.
+  `
+  CREATE TABLE resellers (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    username       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    name           TEXT NOT NULL DEFAULT '',
+    phone          TEXT NOT NULL DEFAULT '',
+    notes          TEXT NOT NULL DEFAULT '',
+    password_hash  TEXT NOT NULL,
+    credits        INTEGER NOT NULL DEFAULT 0,
+    active         INTEGER NOT NULL DEFAULT 1,
+    created_at     INTEGER NOT NULL,
+    last_login     INTEGER
+  );
+  ALTER TABLE devices ADD COLUMN reseller_id INTEGER REFERENCES resellers(id) ON DELETE SET NULL;
+  CREATE INDEX devices_reseller ON devices(reseller_id);
+  ALTER TABLE customers ADD COLUMN reseller_id INTEGER REFERENCES resellers(id) ON DELETE SET NULL;
+  CREATE INDEX customers_reseller ON customers(reseller_id);
+
+  CREATE TABLE credit_log (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    reseller_id  INTEGER NOT NULL REFERENCES resellers(id) ON DELETE CASCADE,
+    at           INTEGER NOT NULL,
+    amount       INTEGER NOT NULL,           -- + added by the admin, - spent on an activation
+    balance      INTEGER NOT NULL,
+    reason       TEXT NOT NULL DEFAULT '',
+    mac          TEXT
+  );
+  CREATE INDEX credit_log_reseller ON credit_log(reseller_id, at);
+  `,
 ];
 
 // Data moves that go with a schema version.

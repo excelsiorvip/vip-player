@@ -2,6 +2,10 @@
 
 const DAY = 86400000;
 const $app = document.getElementById('app');
+// Who is signed in: { role: 'admin' } or { role: 'reseller', username, name, credits }.
+let ME = null;
+const isReseller = () => ME?.role === 'reseller';
+const ADMIN_PAGES = ['library', 'offers', 'messages', 'update', 'settings', 'resellers', 'reseller'];
 
 // ---------- helpers ----------
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -119,19 +123,28 @@ function setBadge(n) {
 
 // ---------- login ----------
 // The password is kept in memory only between the password step and the code step.
-function renderLogin(err = '', pending = null) {
+function renderLogin(err = '', pending = null, asReseller = sessionStorage.getItem('vip_rs') === '1') {
+  ME = null;
+  settingsCache = null;
   $app.innerHTML = `
   <div class="login"><form class="card stack" id="login">
-    <div class="brand"><div class="logo">VIP</div><div><h1>VIP Player Panel</h1><div class="dim small">Admin sign-in</div></div></div>
+    <div class="brand"><div class="logo">VIP</div><div><h1>VIP Player Panel</h1><div class="dim small">${asReseller ? 'Reseller sign-in' : 'Admin sign-in'}</div></div></div>
     ${pending
       ? `<label>6-digit code from your authenticator app<input name="code" class="mono otp" inputmode="numeric" autocomplete="one-time-code" maxlength="20" required autofocus></label>
          <div class="dim small">Lost your phone? Type one of your recovery codes instead.</div>`
-      : '<label>Password<input name="password" type="password" autocomplete="current-password" required autofocus></label>'}
+      : `${asReseller ? '<label>Username<input name="username" autocomplete="username" required autofocus></label>' : ''}
+         <label>Password<input name="password" type="password" autocomplete="current-password" required ${asReseller ? '' : 'autofocus'}></label>`}
     ${err ? `<div class="err">${esc(err)}</div>` : ''}
     <button class="primary" type="submit">${pending ? 'Verify' : 'Sign in'}</button>
-    ${pending ? '<button type="button" class="ghost" id="back">Back</button>' : ''}
+    ${pending ? '<button type="button" class="ghost" id="back">Back</button>'
+      : `<a href="#" id="rstoggle" class="small dim" style="text-align:center">${asReseller ? 'Admin sign-in' : 'Reseller sign-in'}</a>`}
   </form></div>`;
   document.getElementById('back')?.addEventListener('click', () => renderLogin());
+  document.getElementById('rstoggle')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    sessionStorage.setItem('vip_rs', asReseller ? '0' : '1');
+    renderLogin('', null, !asReseller);
+  });
   document.getElementById('login').onsubmit = async (e) => {
     e.preventDefault();
     const btn = e.target.querySelector('button[type=submit]');
@@ -139,7 +152,8 @@ function renderLogin(err = '', pending = null) {
     const f = new FormData(e.target);
     const password = pending ?? f.get('password');
     try {
-      await api('/login', { method: 'POST', body: { password, code: pending ? f.get('code') : undefined } });
+      await api('/login', { method: 'POST', body: { username: asReseller ? f.get('username') : undefined, password, code: pending ? f.get('code') : undefined } });
+      ME = null;
       route();
     } catch (ex) {
       if (ex.data?.need2fa) renderLogin(pending ? ex.message : '', password);
@@ -154,16 +168,20 @@ function shell(active, body) {
   $app.innerHTML = `
   <div class="shell">
     <aside class="side">
-      <div class="brand"><div class="logo">VIP</div><b>VIP Panel</b></div>
+      <div class="brand"><div class="logo">VIP</div><b>${isReseller() ? esc(ME.name || ME.username) : 'VIP Panel'}</b></div>
       <nav class="nav">
         ${link('devices', 'Devices <span class="badge" id="waitbadge" hidden></span>')}
         ${link('customers', 'Customers')}
+        ${isReseller() ? `
+        ${link('activity', 'Activity')}
+        ${link('account', `Credits <span class="count">${ME.credits}</span>`)}` : `
+        ${link('resellers', 'Resellers')}
         ${link('library', 'Playlists')}
         ${link('offers', 'Offers')}
         ${link('messages', 'Messages')}
         ${link('update', 'App update')}
         ${link('activity', 'Activity')}
-        ${link('settings', 'Settings')}
+        ${link('settings', 'Settings')}`}
       </nav>
       <div class="spacer"></div>
       <nav class="nav"><a href="#" id="signout">Sign out</a></nav>
@@ -176,6 +194,7 @@ function shell(active, body) {
     e.preventDefault();
     await api('/logout', { method: 'POST' }).catch(() => {});
     location.hash = '';
+    ME = null;
     renderLogin();
   };
 }
@@ -183,7 +202,12 @@ function shell(active, body) {
 async function route() {
   const [page, arg] = location.hash.replace(/^#\/?/, '').split('/');
   try {
+    ME = await api('/me');
+    if (isReseller() && ADMIN_PAGES.includes(page)) return await pageDevices();
     switch (page) {
+      case 'resellers': return await pageResellers();
+      case 'reseller': return await pageReseller(+arg);
+      case 'account': return await pageAccount();
       case 'device': return await pageDevice(decodeURIComponent(arg || ''));
       case 'offers': return await pageOffers();
       case 'library': return await pageLibrary();
@@ -244,8 +268,15 @@ const reminderText = (d) => d.state === 'expired'
 const activatedText = (d) => `Your VIP Player is ${d.state === 'trial' ? 'on a free trial' : 'activated'} until ${fmtDate(d.expires)}. Enjoy!`;
 
 /** Activates a device with the panel defaults; returns the updated device. */
+/** Resellers confirm before credits are used. */
+function creditsOk(months, devices = 1) {
+  if (!isReseller() || !months) return true;
+  const n = months * devices * (settingsCache?.creditsPerMonth || 1);
+  return confirm(`Use ${n} ${n === 1 ? 'credit' : 'credits'}? You have ${ME.credits}.`);
+}
 async function quickActivate(mac, body) {
   const s = await settingsCached();
+  if (body.kind === 'active' && !creditsOk(body.months)) throw new Error('Cancelled.');
   return api('/devices/' + encodeURIComponent(mac) + '/activate', { method: 'POST', body: { templateId: s.defaultTemplate || null, ...body } });
 }
 let settingsCache = null;
@@ -284,7 +315,7 @@ function bindPending(root) {
         route();
       } catch (ex) {
         if (wa) wa.close();
-        toast(ex.message, true);
+        if (ex.message !== 'Cancelled.') toast(ex.message, true);
       }
     };
     c.querySelector('[data-ptrial]').onclick = (e) => go({ kind: 'trial', days: +e.target.dataset.ptrial });
@@ -313,6 +344,7 @@ async function pageDevices() {
   shell('devices', `
     <div class="head"><h1 class="grow">Devices</h1>
       <button class="ghost" id="sound" title="Sound when a new device is waiting">${soundOn() ? '🔔' : '🔕'}</button>
+      ${isReseller() ? `<a class="btn" href="#/account">${ME.credits} ${ME.credits === 1 ? 'credit' : 'credits'}</a>` : ''}
       <button class="primary" id="add">Add device</button></div>
     <div id="pending">${pendingCards(pending, s)}</div>
     <div class="stats six">
@@ -337,7 +369,7 @@ async function pageDevices() {
         <button class="xs" data-bulk="extend" data-m="12">+12 months</button>
         <button class="xs" data-bulk="block">Block</button>
         <button class="xs" data-bulk="unblock">Unblock</button>
-        <button class="xs danger" data-bulk="delete">Delete</button>
+        ${isReseller() ? '' : '<button class="xs danger" data-bulk="delete">Delete</button>'}
         <button class="xs ghost" id="bulkclear">Clear</button>
       </div>
       <table class="table cards devtable"><thead><tr><th class="sel"><input type="checkbox" id="selall" title="Select all shown"></th><th>Code</th><th>MAC</th><th>Customer</th><th>Device</th><th>Last online</th><th>Expires</th><th>Status</th><th></th></tr></thead>
@@ -367,6 +399,7 @@ async function pageDevices() {
     const action = b.dataset.bulk;
     const n = selected.size;
     if (action === 'delete' && !confirm(`Delete ${n} ${n === 1 ? "device" : "devices"}? Their playlists are removed.`)) return;
+    if (action === 'extend' && !creditsOk(+b.dataset.m, n)) return;
     if (action === 'block' && !confirm(`Block ${n} ${n === 1 ? "device" : "devices"}?`)) return;
     try {
       const r = await api('/devices/bulk', { method: 'POST', body: { macs: [...selected], action, months: +b.dataset.m || undefined } });
@@ -392,13 +425,13 @@ async function pageDevices() {
           <td class="sel" data-l=""><input type="checkbox" data-sel ${selected.has(d.mac) ? 'checked' : ''}></td>
           <td class="mono code" data-l="Code">${esc(fmtCode(d.code))}</td>
           <td class="mono small" data-l="MAC">${esc(d.mac)}</td>
-          <td data-l="Customer">${esc(d.customerName) || '<span class="dim">No name</span>'}${d.phone ? `<div class="dim small">+${esc(d.phone)}</div>` : ''}</td>
+          <td data-l="Customer">${esc(d.customerName) || '<span class="dim">No name</span>'}${d.phone ? `<div class="dim small">+${esc(d.phone)}</div>` : ''}${d.reseller && !isReseller() ? `<div class="small rs">via ${esc(d.reseller)}</div>` : ''}</td>
           <td class="small" data-l="Device">${esc(d.model) || '<span class="dim">Not seen yet</span>'}${d.version ? `<div class="dim">v${esc(d.version)}</div>` : ''}</td>
           <td class="small" data-l="Last online">${ago(d.lastSeen)}</td>
           <td data-l="Expires">${fmtDate(d.expires)}</td>
           <td data-l="Status">${pill(d.state)}</td>
           <td class="acts" data-l="">
-            ${d.state === 'blocked' ? '' : [1, 3, 12].map((m) => `<button class="xs" data-ext="${m}" title="Add ${m} ${m === 1 ? 'month' : 'months'}">+${m}m</button>`).join('')}
+            ${d.state === 'blocked' ? '' : [1, 3, 12].map((m) => `<button class="xs" data-ext="${m}" title="Add ${m} ${m === 1 ? 'month' : 'months'}${isReseller() ? ` (${m} ${m === 1 ? 'credit' : 'credits'})` : ''}">+${m}m</button>`).join('')}
             ${remind ? `<a class="btn xs wa" target="_blank" rel="noopener" href="${esc(waLink(d.phone, reminderText(d)))}" title="Send a renewal reminder on WhatsApp">WhatsApp</a>` : ''}
           </td></tr>`;
       }).join('')
@@ -416,6 +449,7 @@ async function pageDevices() {
     rows.querySelectorAll('[data-ext]').forEach((b) => (b.onclick = async (e) => {
       e.stopPropagation();
       const mac = b.closest('tr').dataset.mac;
+      if (!creditsOk(+b.dataset.ext)) return;
       b.disabled = true;
       try {
         const d = await api('/devices/' + encodeURIComponent(mac) + '/activate', { method: 'POST', body: { kind: 'active', months: +b.dataset.ext } });
@@ -457,7 +491,7 @@ async function pageDevices() {
     if (on) beep();
     toast(on ? 'Sound on for new devices.' : 'Sound off.');
   };
-  document.getElementById('add').onclick = () => dialog(`
+  document.getElementById('add').onclick = () => isReseller() ? claimDialog() : dialog(`
     <h2>Add device</h2>
     <div class="dim small">Devices add themselves when the app opens. Use this to set one up before the customer has the app.</div>
     <label>MAC shown in the app<input name="mac" class="mono" required placeholder="4A:7F:21:9C:0B:E3" autocomplete="off"></label>
@@ -471,8 +505,21 @@ async function pageDevices() {
   });
 }
 
+function claimDialog() {
+  dialog(`
+    <h2>Add a device</h2>
+    <div class="dim small">Ask the customer to open the app. Type the 6-digit code shown on their TV screen.</div>
+    <label>Code on the TV<input name="code" class="mono otp" inputmode="numeric" required placeholder="395 587" autocomplete="off"></label>`, async (f) => {
+    const d = await api('/devices/claim', { method: 'POST', body: { code: f.get('code') } });
+    location.hash = '#/device/' + encodeURIComponent(d.mac);
+  }, 'Add');
+}
+
 async function pageDevice(mac) {
-  const [d, s, templates] = await Promise.all([api('/devices/' + encodeURIComponent(mac)), api('/settings'), api('/templates')]);
+  const rs = isReseller();
+  const [d, s, templates, resellers] = await Promise.all([api('/devices/' + encodeURIComponent(mac)), api('/settings'), api('/templates'), rs ? [] : api('/resellers')]);
+  const canTrial = !rs || (d.status === 'inactive' && !d.expires);
+  const cost = (n) => (rs ? `<small>${n * (s.creditsPerMonth || 1)} cr</small>` : '');
   const hasExpiry = d.expires && (d.state === 'active' || d.state === 'trial');
   shell('devices', `
     <div class="head"><a href="#/devices" class="btn ghost">‹ Devices</a>
@@ -488,10 +535,11 @@ async function pageDevice(mac) {
           </select>
         </label>
         ${templates.length ? '' : '<div class="dim small">Save playlists you give to many customers under <a href="#/library">Playlists</a> to pick them here.</div>'}
-        <div class="row"><span class="dim small qlabel">Start trial</span>
+        ${rs ? `<div class="dim small">You have ${ME.credits} ${ME.credits === 1 ? 'credit' : 'credits'}. One month costs ${s.creditsPerMonth || 1}.${canTrial ? ' A free trial is possible once, before the first activation.' : ''}</div>` : ''}
+        <div class="row" ${canTrial ? '' : 'hidden'}><span class="dim small qlabel">Start trial</span>
           ${[1, 3, 7].map((n) => `<button data-trial="${n}" class="${s.defaultTrialDays === n ? 'primary' : ''}">${n} ${n === 1 ? 'day' : 'days'}</button>`).join('')}</div>
         <div class="row"><span class="dim small qlabel">${d.state === 'active' ? 'Renew' : 'Activate'}</span>
-          ${[1, 3, 6, 12].map((n) => `<button data-act="${n}" class="${s.defaultMonths === n ? 'primary' : ''}">${n} ${n === 1 ? 'month' : 'months'}</button>`).join('')}</div>
+          ${[1, 3, 6, 12].map((n) => `<button data-act="${n}" class="${s.defaultMonths === n ? 'primary' : ''}">${n} ${n === 1 ? 'month' : 'months'}${cost(n)}</button>`).join('')}</div>
       </div>
       <div class="card stack">
         <div class="row"><h2 style="flex:1">Customer</h2>
@@ -513,7 +561,7 @@ async function pageDevice(mac) {
         <h2>Subscription</h2>
         <div class="grid2">
           <label>Device name (optional, e.g. Living room)<input name="name" value="${esc(d.name)}"></label>
-          <label>Status
+          ${rs ? '' : `<label>Status
             <select name="status">
               <option value="active" ${d.status === 'active' ? 'selected' : ''}>Active</option>
               <option value="trial" ${d.status === 'trial' ? 'selected' : ''}>Trial</option>
@@ -525,18 +573,22 @@ async function pageDevice(mac) {
           <label>Activate or extend
             <div class="row">${[1, 3, 6, 12].map((m) => `<button type="button" data-ext="${m}">+${m} mo</button>`).join('')}</div>
           </label>
+          ${resellers.length ? `<label>Belongs to
+            <select name="resellerId"><option value="">You (no reseller)</option>
+              ${resellers.map((r) => `<option value="${r.id}" ${d.resellerId === r.id ? 'selected' : ''}>${esc(r.name || r.username)}</option>`).join('')}</select></label>` : ''}`}
         </div>
         <label>Notes (only you see these)<textarea name="notes">${esc(d.notes)}</textarea></label>
         <div class="row"><button class="primary" type="submit">Save changes</button>
           ${d.state !== 'blocked' && d.state !== 'inactive' ? `<a class="btn wa" target="_blank" rel="noopener" href="${esc(waLink(d.phone, reminderText(d)))}">Renewal reminder on WhatsApp</a>` : ''}
-          <span style="flex:1"></span><button type="button" id="move">Move to a new device</button><button type="button" class="danger" id="del">Delete device</button></div>
+          <span style="flex:1"></span><button type="button" id="move">Move to a new device</button>
+          ${rs ? `<button type="button" class="danger" id="blk">${d.status === 'blocked' ? 'Unblock' : 'Block'}</button>` : '<button type="button" class="danger" id="del">Delete device</button>'}</div>
       </form>
 
       <div class="card stack">
         <div class="row"><h2 style="flex:1">Playlists</h2><button id="addpl">Add playlist</button></div>
         ${d.playlists.length ? `<table class="table"><tbody>${d.playlists.map((p) => `
-          <tr><td><b>${esc(p.name)}</b><div class="dim small">${p.type === 'XTREAM' ? `Xtream · ${esc(p.server)} · ${esc(p.username)}` : `M3U · ${esc(shorten(p.url))}`}</div></td>
-          <td style="text-align:right;white-space:nowrap"><button data-edit="${p.id}">Edit</button> <button class="danger ghost" data-delpl="${p.id}">Remove</button></td></tr>`).join('')}</tbody></table>`
+          <tr><td><b>${esc(p.name)}</b><div class="dim small">${p.fromLibrary ? 'From your provider' : p.type === 'XTREAM' ? `Xtream · ${esc(p.server)} · ${esc(p.username)}` : `M3U · ${esc(shorten(p.url))}`}</div></td>
+          <td style="text-align:right;white-space:nowrap">${p.fromLibrary ? '' : `<button data-edit="${p.id}">Edit</button> `}<button class="danger ghost" data-delpl="${p.id}">Remove</button></td></tr>`).join('')}</tbody></table>`
           : '<div class="dim">No playlists. Add one and it appears in the app without the customer typing anything.</div>'}
       </div>
 
@@ -553,6 +605,10 @@ async function pageDevice(mac) {
 
   const quick = async (body) => {
     const tpl = document.getElementById('tpl').value;
+    if (rs && body.kind === 'active') {
+      const n = body.months * (s.creditsPerMonth || 1);
+      if (!confirm(`Use ${n} ${n === 1 ? 'credit' : 'credits'} for ${body.months} ${body.months === 1 ? 'month' : 'months'}? You have ${ME.credits}.`)) return;
+    }
     try {
       const r = await api('/devices/' + encodeURIComponent(d.mac) + '/activate', { method: 'POST', body: { ...body, templateId: tpl ? +tpl : null } });
       toast(`${r.state === 'trial' ? 'Trial started' : 'Active'} until ${fmtDate(r.expires)}. The TV unlocks within a few seconds.`);
@@ -573,12 +629,22 @@ async function pageDevice(mac) {
     e.preventDefault();
     const f = new FormData(form);
     try {
-      await api('/devices/' + encodeURIComponent(d.mac), { method: 'PATCH', body: { name: f.get('name'), status: f.get('status'), expires: fromInputDate(f.get('expires')), notes: f.get('notes') } });
+      const body = rs ? { name: f.get('name'), notes: f.get('notes') }
+        : { name: f.get('name'), status: f.get('status'), expires: fromInputDate(f.get('expires')), notes: f.get('notes'), ...(f.has('resellerId') ? { resellerId: +f.get('resellerId') || null } : {}) };
+      await api('/devices/' + encodeURIComponent(d.mac), { method: 'PATCH', body });
       toast('Saved. The device picks it up the next time it opens or within 30 minutes.');
       route();
     } catch (ex) { toast(ex.message, true); }
   };
-  document.getElementById('del').onclick = async () => {
+  document.getElementById('blk')?.addEventListener('click', async () => {
+    const block = d.status !== 'blocked';
+    if (block && !confirm('Block this device? The TV shows the blocked screen until you unblock it.')) return;
+    try {
+      await api('/devices/' + encodeURIComponent(d.mac), { method: 'PATCH', body: { status: block ? 'blocked' : 'active' } });
+      route();
+    } catch (ex) { toast(ex.message, true); }
+  });
+  if (!rs) document.getElementById('del').onclick = async () => {
     if (!confirm(`Delete ${d.mac}? Its playlists are removed. If the app opens again, it comes back as a new device.`)) return;
     await api('/devices/' + encodeURIComponent(d.mac), { method: 'DELETE' });
     location.hash = '#/devices';
@@ -1090,6 +1156,150 @@ async function drawBackups() {
       e.target.disabled = false;
       toast(ex.message, true);
     }
+  };
+}
+
+// ---------- resellers (admin) ----------
+function creditLog(list) {
+  if (!list.length) return '<div class="dim">No credit moves yet.</div>';
+  return `<table class="table act"><tbody>${list.map((c) => `
+    <tr><td class="small dim nowrap">${esc(new Date(c.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }))}</td>
+      <td>${esc(c.reason)}${c.mac ? ` <a class="mono small" href="#/device/${encodeURIComponent(c.mac)}">open</a>` : ''}</td>
+      <td class="nowrap" style="text-align:right;font-weight:700;color:${c.amount > 0 ? 'var(--ok)' : 'var(--text)'}">${c.amount > 0 ? '+' : ''}${c.amount}</td>
+      <td class="small dim nowrap" style="text-align:right">= ${c.balance}</td></tr>`).join('')}</tbody></table>`;
+}
+
+async function pageResellers() {
+  const list = await api('/resellers');
+  shell('resellers', `
+    <div class="head"><h1 class="grow">Resellers</h1><button class="primary" id="add">Add reseller</button></div>
+    <div class="note" style="margin-bottom:14px">A reseller signs in with their own username at this address (press "Reseller sign-in").
+      They see only the devices they add with the code on the TV, and each month they activate uses one credit. They can't change settings, playlists in your library, offers or other devices.</div>
+    <div class="card">
+      <table class="table cards"><thead><tr><th>Reseller</th><th>Credits</th><th>Devices</th><th>Last sign-in</th><th>Status</th></tr></thead><tbody>
+      ${list.length ? list.map((r) => `
+        <tr class="click" data-id="${r.id}">
+          <td data-l="Reseller"><b>${esc(r.name || r.username)}</b><div class="dim small mono">${esc(r.username)}</div></td>
+          <td data-l="Credits"><b style="font-size:18px;color:var(--gold2)">${r.credits}</b></td>
+          <td data-l="Devices">${r.activeDevices} active <span class="dim">of ${r.devices}</span></td>
+          <td data-l="Last sign-in" class="small">${r.lastLogin ? ago(r.lastLogin) : '<span class="dim">Never</span>'}</td>
+          <td data-l="Status"><span class="pill ${r.active ? 'active' : 'blocked'}">${r.active ? 'On' : 'Off'}</span></td>
+        </tr>`).join('') : '<tr><td colspan="5" class="empty">No resellers yet.</td></tr>'}
+      </tbody></table>
+    </div>`);
+  document.querySelectorAll('tr[data-id]').forEach((tr) => (tr.onclick = () => (location.hash = '#/reseller/' + tr.dataset.id)));
+  document.getElementById('add').onclick = () => dialog(`
+    <h2>Add reseller</h2>
+    <div class="grid2">
+      <label>Username (for signing in)<input name="username" required autocomplete="off" pattern="[A-Za-z0-9._\-]{3,30}" placeholder="ali"></label>
+      <label>Password (at least 8 characters)<input name="password" required minlength="8" autocomplete="new-password"></label>
+      <label>Name<input name="name" autocomplete="off"></label>
+      <label>WhatsApp, with country code<input name="phone" inputmode="tel" placeholder="+971 50 123 4567" autocomplete="off"></label>
+    </div>
+    <label>Starting credits<input name="credits" type="number" min="0" value="10"></label>
+    <div class="dim small">Their customers' TVs show the reseller's WhatsApp on the activation screen. Send them the username and password yourself.</div>`, async (f) => {
+    const r = await api('/resellers', { method: 'POST', body: Object.fromEntries(f) });
+    location.hash = '#/reseller/' + r.id;
+  }, 'Add reseller');
+}
+
+async function pageReseller(id) {
+  const [r, devices] = await Promise.all([api('/resellers/' + id), api('/devices?reseller=' + id)]);
+  shell('resellers', `
+    <div class="head"><a href="#/resellers" class="btn ghost">‹ Resellers</a>
+      <div class="grow"><h1>${esc(r.name || r.username)}</h1><div class="dim small mono">${esc(r.username)}</div></div>
+      <span class="pill ${r.active ? 'active' : 'blocked'}">${r.active ? 'On' : 'Off'}</span></div>
+    <div class="stack">
+      <div class="card stack quick">
+        <div class="row"><h2 style="flex:1">Credits</h2><b style="font-size:28px;color:var(--gold2)">${r.credits}</b></div>
+        <div class="row"><span class="dim small qlabel">Add</span>
+          ${[5, 10, 20, 50, 100].map((n) => `<button data-cr="${n}">+${n}</button>`).join('')}
+          <button data-cr="custom" class="ghost">Other amount…</button></div>
+      </div>
+      <form class="card stack" id="f">
+        <h2>Account</h2>
+        <div class="grid2">
+          <label>Name<input name="name" value="${esc(r.name)}"></label>
+          <label>WhatsApp, with country code<input name="phone" inputmode="tel" value="${esc(r.phone ? '+' + r.phone : '')}"></label>
+          <label>New password (leave empty to keep it)<input name="password" minlength="8" autocomplete="new-password"></label>
+          <label>Can sign in<select name="active"><option value="1" ${r.active ? 'selected' : ''}>Yes</option><option value="0" ${r.active ? '' : 'selected'}>No, turned off</option></select></label>
+        </div>
+        <label>Notes (only you see these)<textarea name="notes">${esc(r.notes)}</textarea></label>
+        <div class="row"><button class="primary" type="submit">Save</button><span style="flex:1"></span><button type="button" class="danger" id="del">Delete reseller</button></div>
+      </form>
+      <div class="card stack">
+        <h2>Devices <span class="dim small">${r.activeDevices} active of ${r.devices}</span></h2>
+        ${devices.length ? `<table class="table cards"><thead><tr><th>Code</th><th>Customer</th><th>Expires</th><th>Status</th></tr></thead><tbody>${devices.map((d) => `
+          <tr class="click" data-mac="${esc(d.mac)}"><td class="mono code" data-l="Code">${esc(fmtCode(d.code))}</td>
+          <td data-l="Customer">${esc(d.customerName) || '<span class="dim">No name</span>'}</td>
+          <td data-l="Expires">${fmtDate(d.expires)}</td><td data-l="Status">${pill(d.state)}</td></tr>`).join('')}</tbody></table>`
+          : '<div class="dim">No devices yet.</div>'}
+      </div>
+      <div class="card stack"><h2>Credit history</h2>${creditLog(r.log)}</div>
+    </div>`);
+  document.querySelectorAll('tr[data-mac]').forEach((tr) => (tr.onclick = () => (location.hash = '#/device/' + encodeURIComponent(tr.dataset.mac))));
+  const addCredits = async (amount, reason) => {
+    try {
+      await api(`/resellers/${id}/credits`, { method: 'POST', body: { amount, reason } });
+      toast(`${amount > 0 ? 'Added' : 'Took back'} ${Math.abs(amount)} credits.`);
+      route();
+    } catch (ex) { toast(ex.message, true); }
+  };
+  document.querySelectorAll('[data-cr]').forEach((b) => (b.onclick = () => {
+    if (b.dataset.cr !== 'custom') return addCredits(+b.dataset.cr);
+    dialog(`
+      <h2>Credits for ${esc(r.name || r.username)}</h2>
+      <label>Amount (a minus takes credits back, like -5)<input name="amount" type="number" required></label>
+      <label>Note (optional, e.g. "Paid 50 USD")<input name="reason" autocomplete="off"></label>`, async (f) => {
+      await api(`/resellers/${id}/credits`, { method: 'POST', body: { amount: +f.get('amount'), reason: f.get('reason') } });
+      route();
+    }, 'Save');
+  }));
+  document.getElementById('f').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const body = { name: f.get('name'), phone: f.get('phone'), notes: f.get('notes'), active: f.get('active') === '1' };
+    if (f.get('password')) body.password = f.get('password');
+    try {
+      await api('/resellers/' + id, { method: 'PATCH', body });
+      toast('Saved.');
+      route();
+    } catch (ex) { toast(ex.message, true); }
+  };
+  document.getElementById('del').onclick = async () => {
+    if (!confirm(`Delete ${r.username}? Their devices and customers stay and become yours. Their unused credits are lost.`)) return;
+    await api('/resellers/' + id, { method: 'DELETE' });
+    location.hash = '#/resellers';
+  };
+}
+
+// ---------- reseller's own account ----------
+async function pageAccount() {
+  const c = await api('/credits');
+  shell('account', `
+    <div class="head"><h1 class="grow">Credits</h1></div>
+    <div class="stack">
+      <div class="card stack quick">
+        <div class="row"><h2 style="flex:1">Your balance</h2><b style="font-size:32px;color:var(--gold2)">${c.credits}</b></div>
+        <div class="dim small">One month of activation uses ${c.creditsPerMonth} ${c.creditsPerMonth === 1 ? 'credit' : 'credits'}. A free trial (up to 7 days) is possible once per new device. Contact your provider for more credits.</div>
+      </div>
+      <div class="card stack"><h2>History</h2>${creditLog(c.log)}</div>
+      <form class="card stack" id="pw">
+        <h2>Your password</h2>
+        <div class="grid2"><label>New password<input type="password" name="p1" minlength="8" required autocomplete="new-password"></label>
+        <label>Repeat it<input type="password" name="p2" minlength="8" required autocomplete="new-password"></label></div>
+        <div><button type="submit">Change password</button></div>
+      </form>
+    </div>`);
+  document.getElementById('pw').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    if (f.get('p1') !== f.get('p2')) return toast('The passwords do not match.', true);
+    try {
+      await api('/password', { method: 'POST', body: { password: f.get('p1') } });
+      toast('Password changed.');
+      e.target.reset();
+    } catch (ex) { toast(ex.message, true); }
   };
 }
 

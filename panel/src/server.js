@@ -17,6 +17,32 @@ import { newSecret, matchStep, otpauthUrl } from './totp.js';
 import { listBackups, makeBackup, scheduleBackups, isBackupName, backupDir } from './backup.js';
 
 const DAY = 86400000;
+const CREDITS_PER_MONTH = 1; // one credit buys one month
+
+// What a reseller login may call (method, path under /admin/api).
+const RESELLER_ROUTES = [
+  ['GET', /^\/me$/],
+  ['POST', /^\/password$/],
+  ['GET', /^\/stats$/],
+  ['GET', /^\/settings$/],
+  ['GET', /^\/templates$/],
+  ['GET', /^\/activity$/],
+  ['GET', /^\/credits$/],
+  ['GET', /^\/devices$/],
+  ['POST', /^\/devices\/claim$/],
+  ['POST', /^\/devices\/bulk$/],
+  ['GET', /^\/devices\/[^/]+$/],
+  ['PATCH', /^\/devices\/[^/]+$/],
+  ['POST', /^\/devices\/[^/]+\/(activate|move|playlists)$/],
+  ['PUT', /^\/playlists\/\d+$/],
+  ['DELETE', /^\/playlists\/\d+$/],
+  ['POST', /^\/messages$/],
+  ['DELETE', /^\/messages\/\d+$/],
+  ['GET', /^\/customers(\/\d+)?$/],
+  ['POST', /^\/customers$/],
+  ['PATCH', /^\/customers\/\d+$/],
+  ['DELETE', /^\/customers\/\d+$/],
+];
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 export function normMac(s) {
@@ -92,6 +118,7 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
       VALUES (@mac, @code, @secret_hash, @status, @expires_at, @model, @app_version, @ip, @now, @now)`),
     touch: db.prepare('UPDATE devices SET secret_hash = @secret_hash, model = @model, app_version = @app_version, ip = @ip, last_seen = @now WHERE mac = @mac'),
     playlists: db.prepare('SELECT id, name, type, url, server, username, password, updated_at AS updated FROM playlists WHERE mac = ? ORDER BY id'),
+    playlistsFull: db.prepare('SELECT id, name, type, url, server, username, password, updated_at AS updated, template_id FROM playlists WHERE mac = ? ORDER BY id'),
     offers: db.prepare('SELECT id, title, body, image, link FROM offers WHERE active = 1 ORDER BY id DESC'),
     messages: db.prepare(`SELECT id, title, body, created_at AS created FROM messages
       WHERE (mac IS NULL OR mac = ?) AND (expires_at IS NULL OR expires_at > ?) ORDER BY id`),
@@ -140,7 +167,8 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
       locked,
       expires: d.expires_at,
       support: s.support,
-      whatsapp: s.whatsapp,
+      // A reseller's device shows the reseller's WhatsApp on the activation screen.
+      whatsapp: (d.reseller_id && db.prepare('SELECT phone FROM resellers WHERE id = ?').get(d.reseller_id)?.phone) || s.whatsapp,
       // A locked device gets no playlists.
       playlists: locked ? [] : q.playlists.all(mac),
       offers: q.offers.all(),
@@ -152,15 +180,27 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
 
   // ---------------- admin auth ----------------
   // Changing the password or turning two-factor on or off signs out every other session.
-  const sign = (payload) => crypto.createHmac('sha256', secret + adminHash() + (secretSetting('_totp')?.secret || '')).update(payload).digest('base64url');
-  const makeToken = () => {
-    const payload = Buffer.from(JSON.stringify({ exp: Date.now() + 30 * DAY })).toString('base64url');
-    return `${payload}.${sign(payload)}`;
+  // A reseller's sessions are signed with their own password hash, so a new password or a disabled account signs them out.
+  const resellerStmt = db.prepare('SELECT * FROM resellers WHERE id = ?');
+  const signKey = (rid) => {
+    if (!rid) return secret + adminHash() + (secretSetting('_totp')?.secret || '');
+    const r = resellerStmt.get(rid);
+    return r && r.active ? secret + 'reseller' + r.id + r.password_hash : null;
   };
-  const validToken = (t) => {
+  const sign = (payload, key) => crypto.createHmac('sha256', key).update(payload).digest('base64url');
+  const makeToken = (rid = 0) => {
+    const payload = Buffer.from(JSON.stringify({ exp: Date.now() + 30 * DAY, ...(rid ? { r: rid } : {}) })).toString('base64url');
+    return `${payload}.${sign(payload, signKey(rid))}`;
+  };
+  /** { r: resellerId or undefined } for a valid session, otherwise null. */
+  const readToken = (t) => {
     const [payload, sig] = String(t || '').split('.');
-    if (!payload || !sig || !safeEq(sig, sign(payload))) return false;
-    try { return JSON.parse(Buffer.from(payload, 'base64url').toString()).exp > Date.now(); } catch { return false; }
+    if (!payload || !sig) return null;
+    let p;
+    try { p = JSON.parse(Buffer.from(payload, 'base64url').toString()); } catch { return null; }
+    const key = signKey(p.r || 0);
+    if (!key || !safeEq(sig, sign(payload, key)) || !(p.exp > Date.now())) return null;
+    return p;
   };
   const cookie = (req) => {
     const m = /(?:^|;\s*)vip_session=([^;]+)/.exec(req.headers.cookie || '');
@@ -189,6 +229,20 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
   admin.post('/login', (req, res) => {
     const ip = req.ip || '';
     if (tooMany(ip)) return res.status(429).json({ error: 'Too many attempts. Wait 15 minutes.' });
+    const username = str(req.body?.username, 60);
+    if (username && username.toLowerCase() !== 'admin') {
+      const r = db.prepare('SELECT * FROM resellers WHERE username = ?').get(username);
+      if (!r || !checkPassword(str(req.body?.password, 200), r.password_hash)) {
+        failures.get(ip).push(Date.now());
+        return res.status(401).json({ error: 'Wrong username or password.' });
+      }
+      if (!r.active) return res.status(403).json({ error: 'This account is turned off. Contact your provider.' });
+      failures.delete(ip);
+      db.prepare('UPDATE resellers SET last_login = ? WHERE id = ?').run(Date.now(), r.id);
+      setCookie(req, res, makeToken(r.id), 30 * 86400);
+      logStmt.run(Date.now(), 'reseller:' + r.username, 'Signed in', null, ip);
+      return res.json({ ok: true });
+    }
     if (!checkPassword(str(req.body?.password, 200), adminHash())) {
       failures.get(ip).push(Date.now());
       return res.status(401).json({ error: 'Wrong password.' });
@@ -222,8 +276,17 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
     res.json({ ok: true });
   });
   admin.use((req, res, next) => {
-    if (!validToken(cookie(req))) return res.status(401).json({ error: 'Sign in again.' });
-    req.actor = 'admin';
+    const t = readToken(cookie(req));
+    if (!t) return res.status(401).json({ error: 'Sign in again.' });
+    if (t.r) {
+      req.reseller = resellerStmt.get(t.r);
+      req.actor = 'reseller:' + req.reseller.username;
+      // Resellers reach only these calls; each handler also keeps them to their own devices and customers.
+      const ok = RESELLER_ROUTES.some(([m, re]) => m === req.method && re.test(req.path));
+      if (!ok) return res.status(403).json({ error: 'Only the admin can do that.' });
+    } else {
+      req.actor = 'admin';
+    }
     next();
   });
 
@@ -233,13 +296,18 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
   admin.get('/activity', (req, res) => {
     const mac = req.query.mac ? normMac(req.query.mac) : null;
     const limit = Math.max(1, Math.min(1000, +req.query.limit || 300));
-    const rows = mac
-      ? db.prepare('SELECT a.*, d.code FROM activity a LEFT JOIN devices d ON d.mac = a.mac WHERE a.mac = ? ORDER BY a.id DESC LIMIT ?').all(mac, limit)
-      : db.prepare('SELECT a.*, d.code FROM activity a LEFT JOIN devices d ON d.mac = a.mac ORDER BY a.id DESC LIMIT ?').all(limit);
+    const rid = req.reseller?.id || 0;
+    // A reseller sees what they did and what happened on their devices.
+    const rows = db.prepare(`SELECT a.*, d.code FROM activity a LEFT JOIN devices d ON d.mac = a.mac
+      WHERE (? IS NULL OR a.mac = ?) AND (? = 0 OR a.actor = ? OR d.reseller_id = ?)
+      ORDER BY a.id DESC LIMIT ?`).all(mac, mac, rid, req.actor, rid, limit);
     res.json(rows);
   });
 
-  admin.get('/me', (req, res) => res.json({ ok: true }));
+  admin.get('/me', (req, res) => {
+    const r = req.reseller;
+    res.json(r ? { ok: true, role: 'reseller', username: r.username, name: r.name, credits: r.credits } : { ok: true, role: 'admin' });
+  });
 
   // ---- two-factor sign-in ----
   const newRecovery = () => Array.from({ length: 8 }, () => crypto.randomBytes(5).toString('hex'));
@@ -305,6 +373,12 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
   admin.post('/password', (req, res) => {
     const pw = str(req.body?.password, 200);
     if (pw.length < 8) return res.status(400).json({ error: 'Use at least 8 characters.' });
+    if (req.reseller) {
+      db.prepare('UPDATE resellers SET password_hash = ? WHERE id = ?').run(hashPassword(pw), req.reseller.id);
+      setCookie(req, res, makeToken(req.reseller.id), 30 * 86400);
+      log(req, 'Changed their password');
+      return res.json({ ok: true });
+    }
     setSettings(db, { _adminHash: hashPassword(pw) });
     setCookie(req, res, makeToken(), 30 * 86400);
     log(req, 'Changed the admin password');
@@ -335,11 +409,24 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
     created: d.created_at,
     lastSeen: d.last_seen,
     playlists: d.playlist_count ?? undefined,
+    resellerId: d.reseller_id || null,
+    reseller: d.reseller_id ? resellerName(d.reseller_id) : '',
   });
+  const resellerNameStmt = db.prepare('SELECT username, name FROM resellers WHERE id = ?');
+  const resellerName = (id) => {
+    const r = resellerNameStmt.get(id);
+    return r ? r.name || r.username : '';
+  };
+  const mine = (req, d) => !req.reseller || (!!d && d.reseller_id === req.reseller.id);
+  // Never activated and nobody's yet: the activation screen is still showing.
+  const fresh = (d) => d.status === 'inactive' && !d.expires_at && !d.customer_id;
+  // Resellers use library playlists without seeing the provider's login.
+  const hideLibraryLogin = (p) => (p.template_id ? { ...p, url: '', server: '', username: '', password: '', fromLibrary: true } : p);
 
   admin.get('/stats', (req, res) => {
     const now = Date.now();
-    const rows = db.prepare('SELECT status, expires_at, last_seen, created_at FROM devices').all();
+    const rid = req.reseller?.id || 0;
+    const rows = db.prepare('SELECT status, expires_at, last_seen, created_at FROM devices WHERE (? = 0 OR reseller_id = ?)').all(rid, rid);
     const out = { total: rows.length, active: 0, trial: 0, expiring: 0, expired: 0, blocked: 0, pending: 0, off: 0, online24h: 0, newPerDay: [] };
     for (const r of rows) {
       const st = deviceState(r, now);
@@ -365,6 +452,7 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
         count: rows.filter((r) => r.created_at >= start.getTime() && r.created_at < end.getTime()).length,
       });
     }
+    if (req.reseller) out.credits = req.reseller.credits;
     res.json(out);
   });
 
@@ -375,14 +463,16 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
     const now = Date.now();
     const digits = term.replace(/\D/g, '');
     const customerId = +req.query.customer || 0;
+    const resellerId = req.reseller ? req.reseller.id : +req.query.reseller || 0;
     let rows = db.prepare(`SELECT d.*, (SELECT COUNT(*) FROM playlists p WHERE p.mac = d.mac) AS playlist_count
       FROM devices d LEFT JOIN customers c ON c.id = d.customer_id
       WHERE (? = '' OR d.code = ? OR d.mac LIKE ? OR REPLACE(d.mac, ':', '') LIKE ? OR d.name LIKE ? OR d.notes LIKE ?
              OR c.name LIKE ? OR (length(?) >= 3 AND (d.phone LIKE ? OR c.phone LIKE ?)))
         AND (? = 0 OR d.customer_id = ?)
+        AND (? = 0 OR d.reseller_id = ?)
       ORDER BY COALESCE(d.last_seen, d.created_at) DESC LIMIT 5000`)
       .all(term, term, `%${term}%`, `%${term.replace(/[:\-\s]/g, '')}%`, `%${term}%`, `%${term}%`,
-        `%${term}%`, digits, `%${digits}%`, `%${digits}%`, customerId, customerId)
+        `%${term}%`, digits, `%${digits}%`, `%${digits}%`, customerId, customerId, resellerId, resellerId)
       .map((d) => deviceOut(d, now));
     if (filter === 'expiring') {
       rows = rows.filter((d) => (d.state === 'active' || d.state === 'trial') && d.expires && d.expires - now < 7 * DAY);
@@ -405,7 +495,10 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
 
   const findDevice = (req, res) => {
     const d = q.device.get(normMac(req.params.mac) || '');
-    if (!d) res.status(404).json({ error: 'No such device.' });
+    if (!d || !mine(req, d)) {
+      res.status(404).json({ error: 'No such device.' });
+      return null;
+    }
     return d;
   };
 
@@ -414,7 +507,7 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
     if (!d) return;
     res.json({
       ...deviceOut(d),
-      playlists: q.playlists.all(d.mac),
+      playlists: req.reseller ? q.playlistsFull.all(d.mac).map(hideLibraryLogin) : q.playlists.all(d.mac),
       messages: db.prepare('SELECT id, title, body, created_at AS created, expires_at AS expires FROM messages WHERE mac = ? ORDER BY id DESC').all(d.mac),
       activity: db.prepare('SELECT at, actor, action, detail FROM activity WHERE mac = ? ORDER BY id DESC LIMIT 30').all(d.mac),
     });
@@ -423,20 +516,39 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
   admin.patch('/devices/:mac', (req, res) => {
     const d = findDevice(req, res);
     if (!d) return;
-    const b = req.body || {};
+    const b = { ...(req.body || {}) };
+    // Resellers change the subscription only through activation (which costs credits); they may block and unblock.
+    if (req.reseller) {
+      delete b.expires;
+      delete b.phone;
+      if (b.status === 'blocked') {
+        // allowed
+      } else if (b.status != null && d.status === 'blocked') {
+        // Unblocking goes back to what the device has paid for.
+        b.status = d.expires_at && d.expires_at > Date.now() ? 'active' : 'inactive';
+      } else {
+        delete b.status;
+      }
+    }
+    let resellerId = d.reseller_id;
+    if (!req.reseller && b.resellerId !== undefined) {
+      resellerId = b.resellerId ? +b.resellerId : null;
+      if (resellerId && !resellerStmt.get(resellerId)) return res.status(404).json({ error: 'No such reseller.' });
+    }
     const status = ['trial', 'active', 'inactive', 'blocked'].includes(b.status) ? b.status : d.status;
     const expires = b.expires === undefined ? d.expires_at : b.expires === null ? null : +b.expires || null;
     const phone = b.phone !== undefined ? str(b.phone, 30).replace(/\D/g, '') : d.phone;
     let customerId = d.customer_id;
     if (b.customerId !== undefined) {
       customerId = b.customerId ? +b.customerId : null;
-      if (customerId && !customerStmt.get(customerId)) return res.status(404).json({ error: 'No such customer.' });
+      if (customerId && !ownCustomer(req, customerId)) return res.status(404).json({ error: 'No such customer.' });
     }
-    db.prepare('UPDATE devices SET name = ?, notes = ?, phone = ?, status = ?, expires_at = ?, customer_id = ? WHERE mac = ?')
-      .run(b.name !== undefined ? str(b.name, 100) : d.name, b.notes !== undefined ? str(b.notes, 2000) : d.notes, phone, status, expires, customerId, d.mac);
+    db.prepare('UPDATE devices SET name = ?, notes = ?, phone = ?, status = ?, expires_at = ?, customer_id = ?, reseller_id = ? WHERE mac = ?')
+      .run(b.name !== undefined ? str(b.name, 100) : d.name, b.notes !== undefined ? str(b.notes, 2000) : d.notes, phone, status, expires, customerId, resellerId, d.mac);
     const changes = [];
     if (status !== d.status) changes.push(`status ${d.status} → ${status}`);
     if (expires !== d.expires_at) changes.push(`expiry → ${expires ? new Date(expires).toISOString().slice(0, 10) : 'never'}`);
+    if (resellerId !== d.reseller_id) changes.push(resellerId ? `reseller → ${resellerName(resellerId)}` : 'reseller removed');
     if (customerId !== d.customer_id) changes.push(customerId ? `customer → ${customerStmt.get(customerId).name || '#' + customerId}` : 'customer removed');
     log(req, 'Edited device', d.mac, changes.join(', '));
     res.json(deviceOut(q.device.get(d.mac)));
@@ -458,8 +570,12 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
     let status;
     let expires;
     let what;
+    const r = req.reseller ? resellerStmt.get(req.reseller.id) : null;
+    let cost = 0;
     if (b.kind === 'trial') {
-      const days = Math.max(1, Math.min(90, Math.floor(+b.days) || 3));
+      // A reseller's trial is free, so only once per device and at most 7 days.
+      if (r && (d.status !== 'inactive' || d.expires_at)) throw Object.assign(new Error('A free trial is only for a device that was never activated.'), { status: 400 });
+      const days = Math.max(1, Math.min(r ? 7 : 90, Math.floor(+b.days) || 3));
       status = 'trial';
       expires = now + days * DAY;
       what = `Trial ${days} ${days === 1 ? 'day' : 'days'}`;
@@ -472,6 +588,10 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
       status = 'active';
       expires = e.getTime();
       what = `${renew ? 'Renewed' : 'Activated'} ${months} ${months === 1 ? 'month' : 'months'}`;
+      if (r) {
+        cost = months * CREDITS_PER_MONTH;
+        if (r.credits < cost) throw Object.assign(new Error(`Not enough credits: this needs ${cost}, you have ${r.credits}. Ask your provider for more.`), { status: 402 });
+      }
     } else {
       throw Object.assign(new Error('Choose a trial or an activation.'), { status: 400 });
     }
@@ -482,13 +602,18 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
     }
     db.transaction(() => {
       db.prepare('UPDATE devices SET status = ?, expires_at = ? WHERE mac = ?').run(status, expires, d.mac);
+      if (cost) {
+        db.prepare('UPDATE resellers SET credits = credits - ? WHERE id = ?').run(cost, r.id);
+        db.prepare('INSERT INTO credit_log (reseller_id, at, amount, balance, reason, mac) VALUES (?, ?, ?, ?, ?, ?)')
+          .run(r.id, now, -cost, r.credits - cost, `${what} · ${d.code}`, d.mac);
+      }
       if (template && !db.prepare('SELECT 1 FROM playlists WHERE mac = ? AND template_id = ?').get(d.mac, template.id)) {
         db.prepare(`INSERT INTO playlists (mac, name, type, url, server, username, password, updated_at, template_id)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
           .run(d.mac, template.name, template.type, template.url, template.server, template.username, template.password, now, template.id);
       }
     })();
-    log(req, what, d.mac, `until ${new Date(expires).toISOString().slice(0, 10)}${template ? `, playlist ${template.name}` : ''}`);
+    log(req, what, d.mac, `until ${new Date(expires).toISOString().slice(0, 10)}${template ? `, playlist ${template.name}` : ''}${cost ? `, ${cost} ${cost === 1 ? 'credit' : 'credits'}` : ''}`);
     return deviceOut(q.device.get(d.mac));
   }
 
@@ -507,7 +632,8 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
     const b = req.body || {};
     const macs = [...new Set((Array.isArray(b.macs) ? b.macs : []).map(normMac).filter(Boolean))].slice(0, 1000);
     if (!macs.length) return res.status(400).json({ error: 'Select at least one device.' });
-    const devices = macs.map((m) => q.device.get(m)).filter(Boolean);
+    const devices = macs.map((m) => q.device.get(m)).filter((d) => d && mine(req, d));
+    if (req.reseller && b.action === 'delete') return res.status(403).json({ error: 'Only the admin can delete devices.' });
     let done = 0;
     try {
       db.transaction(() => {
@@ -546,9 +672,13 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
     const to = /^\d{6}$/.test(code) ? db.prepare('SELECT * FROM devices WHERE code = ?').get(code) : q.device.get(normMac(t) || '');
     if (!to) return res.status(404).json({ error: 'No device with that code or MAC. Open the app on the new device first.' });
     if (to.mac === from.mac) return res.status(400).json({ error: 'That is the same device.' });
+    // A reseller can move to their own device or to a new one nobody has activated.
+    if (req.reseller && !(to.reseller_id === req.reseller.id || (!to.reseller_id && fresh(to)))) {
+      return res.status(403).json({ error: 'That device already belongs to someone else.' });
+    }
     db.transaction(() => {
-      db.prepare('UPDATE devices SET status = ?, expires_at = ?, name = ?, notes = ?, phone = ?, customer_id = ? WHERE mac = ?')
-        .run(from.status, from.expires_at, from.name, from.notes, from.phone, from.customer_id, to.mac);
+      db.prepare('UPDATE devices SET status = ?, expires_at = ?, name = ?, notes = ?, phone = ?, customer_id = ?, reseller_id = ? WHERE mac = ?')
+        .run(from.status, from.expires_at, from.name, from.notes, from.phone, from.customer_id, from.reseller_id, to.mac);
       db.prepare('UPDATE playlists SET mac = ? WHERE mac = ?').run(to.mac, from.mac);
       db.prepare('UPDATE messages SET mac = ? WHERE mac = ?').run(to.mac, from.mac);
       db.prepare("UPDATE devices SET status = 'inactive', expires_at = NULL, name = '', notes = '', phone = '', customer_id = NULL WHERE mac = ?").run(from.mac);
@@ -556,6 +686,108 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
     log(req, 'Moved to another device', from.mac, `to ${to.code} (${to.mac})`);
     log(req, 'Moved from another device', to.mac, `from ${from.code} (${from.mac})`);
     res.json(deviceOut(q.device.get(to.mac)));
+  });
+
+  // ---- resellers: claim a new device by the code on its screen ----
+  admin.post('/devices/claim', (req, res) => {
+    const key = 'claim:' + (req.reseller?.id || 'admin');
+    if (tooMany(key)) return res.status(429).json({ error: 'Too many wrong codes. Wait 15 minutes.' });
+    const code = str(req.body?.code, 20).replace(/\D/g, '');
+    const d = code.length === 6 ? db.prepare('SELECT * FROM devices WHERE code = ?').get(code) : null;
+    if (!d || (req.reseller && d.reseller_id && d.reseller_id !== req.reseller.id)) {
+      failures.get(key).push(Date.now());
+      return res.status(404).json({ error: 'No device with that code. Open the app on the TV and read the 6-digit code on the screen.' });
+    }
+    if (req.reseller && d.reseller_id !== req.reseller.id) {
+      if (!fresh(d)) {
+        failures.get(key).push(Date.now());
+        return res.status(403).json({ error: 'That device is already activated by someone else.' });
+      }
+      db.prepare('UPDATE devices SET reseller_id = ? WHERE mac = ?').run(req.reseller.id, d.mac);
+      log(req, 'Added device', d.mac, `code ${d.code}`);
+    }
+    res.json(deviceOut(q.device.get(d.mac)));
+  });
+
+  // ---- credits ----
+  const creditRows = (rid, limit = 200) => db.prepare('SELECT at, amount, balance, reason, mac FROM credit_log WHERE reseller_id = ? ORDER BY id DESC LIMIT ?').all(rid, limit);
+  admin.get('/credits', (req, res) => {
+    if (!req.reseller) return res.status(400).json({ error: 'Open a reseller to see their credits.' });
+    const r = resellerStmt.get(req.reseller.id);
+    res.json({ credits: r.credits, creditsPerMonth: CREDITS_PER_MONTH, log: creditRows(r.id) });
+  });
+
+  // ---- reseller accounts (admin only) ----
+  const resellerOut = (r) => {
+    const n = db.prepare(`SELECT COUNT(*) AS total,
+        SUM(CASE WHEN status = 'active' AND (expires_at IS NULL OR expires_at > ?) THEN 1 ELSE 0 END) AS active
+      FROM devices WHERE reseller_id = ?`).get(Date.now(), r.id);
+    return { id: r.id, username: r.username, name: r.name, phone: r.phone, notes: r.notes, credits: r.credits, active: !!r.active, created: r.created_at, lastLogin: r.last_login, devices: n.total || 0, activeDevices: n.active || 0 };
+  };
+  const USERNAME = /^[a-z0-9._-]{3,30}$/i;
+  admin.get('/resellers', (req, res) => res.json(db.prepare('SELECT * FROM resellers ORDER BY username').all().map(resellerOut)));
+  admin.get('/resellers/:id', (req, res) => {
+    const r = resellerStmt.get(+req.params.id);
+    if (!r) return res.status(404).json({ error: 'No such reseller.' });
+    res.json({ ...resellerOut(r), log: creditRows(r.id) });
+  });
+  admin.post('/resellers', (req, res) => {
+    const b = req.body || {};
+    const username = str(b.username, 30);
+    const pw = str(b.password, 200);
+    if (!USERNAME.test(username) || username.toLowerCase() === 'admin') return res.status(400).json({ error: 'The username needs 3 to 30 letters, digits, dots or dashes (not "admin").' });
+    if (pw.length < 8) return res.status(400).json({ error: 'The password needs at least 8 characters.' });
+    if (db.prepare('SELECT 1 FROM resellers WHERE username = ?').get(username)) return res.status(409).json({ error: 'That username is taken.' });
+    const credits = Math.max(0, Math.min(100000, Math.floor(+b.credits) || 0));
+    const now = Date.now();
+    const id = Number(db.prepare('INSERT INTO resellers (username, name, phone, notes, password_hash, credits, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(username, str(b.name, 100), str(b.phone, 30).replace(/\D/g, ''), str(b.notes, 2000), hashPassword(pw), credits, now).lastInsertRowid);
+    if (credits) db.prepare('INSERT INTO credit_log (reseller_id, at, amount, balance, reason) VALUES (?, ?, ?, ?, ?)').run(id, now, credits, credits, 'Starting credits');
+    log(req, 'Added reseller', null, `${username}${credits ? `, ${credits} credits` : ''}`);
+    res.json(resellerOut(resellerStmt.get(id)));
+  });
+  admin.patch('/resellers/:id', (req, res) => {
+    const r = resellerStmt.get(+req.params.id);
+    if (!r) return res.status(404).json({ error: 'No such reseller.' });
+    const b = req.body || {};
+    const changes = [];
+    if (b.password !== undefined) {
+      const pw = str(b.password, 200);
+      if (pw.length < 8) return res.status(400).json({ error: 'The password needs at least 8 characters.' });
+      db.prepare('UPDATE resellers SET password_hash = ? WHERE id = ?').run(hashPassword(pw), r.id);
+      changes.push('new password');
+    }
+    const active = b.active === undefined ? r.active : b.active ? 1 : 0;
+    if (active !== r.active) changes.push(active ? 'turned on' : 'turned off');
+    db.prepare('UPDATE resellers SET name = ?, phone = ?, notes = ?, active = ? WHERE id = ?').run(
+      b.name !== undefined ? str(b.name, 100) : r.name,
+      b.phone !== undefined ? str(b.phone, 30).replace(/\D/g, '') : r.phone,
+      b.notes !== undefined ? str(b.notes, 2000) : r.notes,
+      active, r.id);
+    log(req, 'Edited reseller', null, `${r.username}${changes.length ? ': ' + changes.join(', ') : ''}`);
+    res.json(resellerOut(resellerStmt.get(r.id)));
+  });
+  admin.post('/resellers/:id/credits', (req, res) => {
+    const r = resellerStmt.get(+req.params.id);
+    if (!r) return res.status(404).json({ error: 'No such reseller.' });
+    const amount = Math.trunc(+req.body?.amount);
+    if (!amount || Math.abs(amount) > 100000) return res.status(400).json({ error: 'Give a number of credits, like 10 (or -5 to take some back).' });
+    if (r.credits + amount < 0) return res.status(400).json({ error: `They only have ${r.credits} credits.` });
+    const reason = str(req.body?.reason, 200) || (amount > 0 ? 'Credits added' : 'Credits taken back');
+    db.transaction(() => {
+      db.prepare('UPDATE resellers SET credits = credits + ? WHERE id = ?').run(amount, r.id);
+      db.prepare('INSERT INTO credit_log (reseller_id, at, amount, balance, reason) VALUES (?, ?, ?, ?, ?)').run(r.id, Date.now(), amount, r.credits + amount, reason);
+    })();
+    log(req, amount > 0 ? 'Added credits' : 'Took back credits', null, `${r.username}: ${amount > 0 ? '+' : ''}${amount} (now ${r.credits + amount})`);
+    res.json({ ...resellerOut(resellerStmt.get(r.id)), log: creditRows(r.id) });
+  });
+  admin.delete('/resellers/:id', (req, res) => {
+    const r = resellerStmt.get(+req.params.id);
+    if (!r) return res.status(404).json({ error: 'No such reseller.' });
+    // Their devices and customers stay, and become the admin's.
+    db.prepare('DELETE FROM resellers WHERE id = ?').run(r.id);
+    log(req, 'Deleted reseller', null, r.username);
+    res.json({ ok: true });
   });
 
   // ---- customers ----
@@ -572,26 +804,34 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
       nextExpiry: live.map((d) => d.expires).filter(Boolean).sort((a, b) => a - b)[0] || null,
     };
   };
+  const ownCustomer = (req, id) => {
+    const c = db.prepare('SELECT * FROM customers WHERE id = ?').get(+id);
+    return c && (!req.reseller || c.reseller_id === req.reseller.id) ? c : null;
+  };
   const customerFrom = (b) => ({ name: str(b.name, 100), phone: str(b.phone, 30).replace(/\D/g, ''), notes: str(b.notes, 2000) });
   admin.get('/customers', (req, res) => {
     const term = str(req.query.q, 100);
     const digits = term.replace(/\D/g, '');
     const now = Date.now();
+    const rid = req.reseller?.id || 0;
     const rows = db.prepare(`SELECT * FROM customers WHERE (? = '' OR name LIKE ? OR notes LIKE ? OR (length(?) >= 3 AND phone LIKE ?))
-      ORDER BY name COLLATE NOCASE LIMIT 5000`).all(term, `%${term}%`, `%${term}%`, digits, `%${digits}%`);
+      AND (? = 0 OR reseller_id = ?)
+      ORDER BY name COLLATE NOCASE LIMIT 5000`).all(term, `%${term}%`, `%${term}%`, digits, `%${digits}%`, rid, rid);
     res.json(rows.map((c) => customerOut(c, now)));
   });
   admin.get('/customers/:id', (req, res) => {
-    const c = db.prepare('SELECT * FROM customers WHERE id = ?').get(+req.params.id);
+    const c = ownCustomer(req, req.params.id);
     if (!c) return res.status(404).json({ error: 'No such customer.' });
     res.json(customerOut(c));
   });
   admin.post('/customers', (req, res) => {
     const v = customerFrom(req.body || {});
     if (!v.name && !v.phone) return res.status(400).json({ error: 'Give the customer a name or a phone number.' });
-    const id = Number(db.prepare('INSERT INTO customers (name, phone, notes, created_at) VALUES (?, ?, ?, ?)').run(v.name, v.phone, v.notes, Date.now()).lastInsertRowid);
+    const id = Number(db.prepare('INSERT INTO customers (name, phone, notes, created_at, reseller_id) VALUES (?, ?, ?, ?, ?)')
+      .run(v.name, v.phone, v.notes, Date.now(), req.reseller?.id ?? null).lastInsertRowid);
     const mac = req.body?.mac ? normMac(req.body.mac) : null;
-    if (mac && q.device.get(mac)) {
+    const dev = mac ? q.device.get(mac) : null;
+    if (dev && mine(req, dev)) {
       db.prepare('UPDATE devices SET customer_id = ? WHERE mac = ?').run(id, mac);
       log(req, 'Added customer', mac, v.name || v.phone);
     } else {
@@ -600,7 +840,7 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
     res.json(customerOut(db.prepare('SELECT * FROM customers WHERE id = ?').get(id)));
   });
   admin.patch('/customers/:id', (req, res) => {
-    const c = db.prepare('SELECT * FROM customers WHERE id = ?').get(+req.params.id);
+    const c = ownCustomer(req, req.params.id);
     if (!c) return res.status(404).json({ error: 'No such customer.' });
     const b = req.body || {};
     const v = customerFrom({ name: b.name ?? c.name, phone: b.phone ?? c.phone, notes: b.notes ?? c.notes });
@@ -609,7 +849,7 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
     res.json(customerOut(db.prepare('SELECT * FROM customers WHERE id = ?').get(c.id)));
   });
   admin.delete('/customers/:id', (req, res) => {
-    const c = db.prepare('SELECT * FROM customers WHERE id = ?').get(+req.params.id);
+    const c = ownCustomer(req, req.params.id);
     if (!c) return res.status(404).json({ error: 'No such customer.' });
     db.prepare('UPDATE devices SET customer_id = NULL WHERE customer_id = ?').run(c.id);
     db.prepare('DELETE FROM customers WHERE id = ?').run(c.id);
@@ -619,7 +859,10 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
 
   // ---- playlist library (reusable playlists for one-click activation) ----
   const templateCols = 'id, name, type, url, server, username, password, created_at AS created';
-  admin.get('/templates', (req, res) => res.json(db.prepare(`SELECT ${templateCols} FROM templates ORDER BY name`).all()));
+  admin.get('/templates', (req, res) => {
+    const rows = db.prepare(`SELECT ${templateCols} FROM templates ORDER BY name`).all();
+    res.json(req.reseller ? rows.map((t) => ({ id: t.id, name: t.name, type: t.type })) : rows);
+  });
   admin.post('/templates', (req, res) => {
     try {
       const v = playlistFrom(req.body || {});
@@ -682,8 +925,9 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
   admin.put('/playlists/:id', (req, res) => {
     try {
       const v = playlistFrom(req.body || {});
-      const row = db.prepare('SELECT mac FROM playlists WHERE id = ?').get(+req.params.id);
-      if (!row) return res.status(404).json({ error: 'No such playlist.' });
+      const row = db.prepare('SELECT mac, template_id FROM playlists WHERE id = ?').get(+req.params.id);
+      if (!row || !mine(req, q.device.get(row.mac))) return res.status(404).json({ error: 'No such playlist.' });
+      if (req.reseller && row.template_id) return res.status(403).json({ error: 'This playlist comes from your provider. Remove it and add your own instead.' });
       db.prepare('UPDATE playlists SET name = ?, type = ?, url = ?, server = ?, username = ?, password = ?, updated_at = ? WHERE id = ?')
         .run(v.name, v.type, v.url, v.server, v.username, v.password, Date.now(), +req.params.id);
       log(req, 'Changed playlist', row.mac, v.name);
@@ -695,6 +939,7 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
 
   admin.delete('/playlists/:id', (req, res) => {
     const row = db.prepare('SELECT mac, name FROM playlists WHERE id = ?').get(+req.params.id);
+    if (row && !mine(req, q.device.get(row.mac))) return res.status(404).json({ error: 'No such playlist.' });
     db.prepare('DELETE FROM playlists WHERE id = ?').run(+req.params.id);
     if (row) log(req, 'Removed playlist', row.mac, row.name);
     res.json({ ok: true });
@@ -711,7 +956,10 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
     let mac = null;
     if (b.mac) {
       mac = normMac(b.mac);
-      if (!mac || !q.device.get(mac)) return res.status(404).json({ error: 'No such device.' });
+      const dev = mac ? q.device.get(mac) : null;
+      if (!dev || !mine(req, dev)) return res.status(404).json({ error: 'No such device.' });
+    } else if (req.reseller) {
+      return res.status(403).json({ error: 'Only the admin can message every device.' });
     }
     db.prepare('INSERT INTO messages (mac, title, body, created_at, expires_at) VALUES (?, ?, ?, ?, ?)')
       .run(mac, title, str(b.body, 1000), Date.now(), +b.expires || null);
@@ -720,6 +968,7 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
   });
   admin.delete('/messages/:id', (req, res) => {
     const m = db.prepare('SELECT mac, title FROM messages WHERE id = ?').get(+req.params.id);
+    if (req.reseller && (!m || !m.mac || !mine(req, q.device.get(m.mac)))) return res.status(404).json({ error: 'No such message.' });
     db.prepare('DELETE FROM messages WHERE id = ?').run(+req.params.id);
     if (m) log(req, 'Deleted message', m.mac, m.title);
     res.json({ ok: true });
@@ -764,7 +1013,11 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
   });
 
   // ---- settings and update ----
-  admin.get('/settings', (req, res) => res.json(publicSettings()));
+  admin.get('/settings', (req, res) => {
+    const s = publicSettings();
+    if (!req.reseller) return res.json(s);
+    res.json({ defaultTrialDays: Math.min(7, s.defaultTrialDays), defaultMonths: s.defaultMonths, defaultTemplate: s.defaultTemplate, whatsapp: req.reseller.phone, creditsPerMonth: CREDITS_PER_MONTH });
+  });
   admin.put('/settings', (req, res) => {
     const b = req.body || {};
     const v = {};
