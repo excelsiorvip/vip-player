@@ -391,6 +391,11 @@ object Store {
         get() = prefs.getString("tmdb_key", "") ?: ""
         set(v) = prefs.edit().putString("tmdb_key", v.trim()).apply()
 
+    /** The playlist opened last (TV home rows and voice search use it). */
+    var lastPlaylistId: String
+        get() = prefs.getString("last_playlist", "") ?: ""
+        set(v) = prefs.edit().putString("last_playlist", v).apply()
+
     // ------------------------------------------------------------ playback
 
     /** Play the next episode automatically, with a countdown. */

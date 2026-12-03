@@ -16,6 +16,10 @@ import androidx.compose.ui.Modifier
 import com.vipplayer.app.data.Channel
 import com.vipplayer.app.data.Playlist
 import com.vipplayer.app.data.Section
+import com.vipplayer.app.data.Store
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import com.vipplayer.app.ui.AddPlaylistScreen
 import com.vipplayer.app.ui.BrowseScreen
 import com.vipplayer.app.ui.GuideScreen
@@ -40,7 +44,7 @@ sealed interface Route {
     data class Browse(val playlist: Playlist, val section: Section) : Route
     data class Series(val playlist: Playlist, val series: Channel) : Route
     data class Movie(val playlist: Playlist, val movie: Channel) : Route
-    data class Search(val playlist: Playlist) : Route
+    data class Search(val playlist: Playlist, val initial: String = "") : Route
     data object Settings : Route
     data class Guide(val playlist: Playlist, val group: String?) : Route
     data class Recordings(val playlist: Playlist) : Route
@@ -60,9 +64,25 @@ class Nav(
     val popTo: ((Route) -> Boolean) -> Unit,
 )
 
+/** A voice search or TV home screen link waiting to be opened by [AppRoot]. */
+object Incoming {
+    var intent by mutableStateOf<android.content.Intent?>(null)
+}
+
 class MainActivity : ComponentActivity() {
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        Incoming.intent = intent
+    }
+
+    override fun onStop() {
+        super.onStop()
+        com.vipplayer.app.background.TvHome.sync(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) Incoming.intent = intent
         // Full screen, like a TV app: the bars come back with a swipe.
         androidx.core.view.WindowInsetsControllerCompat(window, window.decorView).apply {
             hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
@@ -100,6 +120,14 @@ private fun AppRoot() {
         )
     }
     BackHandler(enabled = stack.size > 1) { nav.pop() }
+    val incoming = Incoming.intent
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.runtime.LaunchedEffect(incoming) {
+        if (incoming != null) {
+            Incoming.intent = null
+            handleIncoming(ctx, incoming, nav)
+        }
+    }
     Surface(Modifier.fillMaxSize().background(com.vipplayer.app.ui.VipGradient), color = androidx.compose.ui.graphics.Color.Transparent, contentColor = VipColors.Text) {
         val top = stack[stack.lastIndex]
         val wide = LocalConfiguration.current.screenWidthDp >= 600
@@ -126,11 +154,49 @@ private fun AppRoot() {
                 is Route.Series -> SeriesScreen(top.playlist, top.series, nav)
                 is Route.Movie -> MovieScreen(top.playlist, top.movie, nav)
                 is Route.Actor -> com.vipplayer.app.ui.ActorScreen(top.playlist, top.tv, top.person, nav)
-                is Route.Search -> SearchScreen(top.playlist, nav)
+                is Route.Search -> SearchScreen(top.playlist, nav, top.initial)
                 Route.Settings -> SettingsScreen()
             }
           }
           }
+        }
+    }
+}
+
+/**
+ * Voice search ("search Batman on VIP Player"), the TV's search, and the TV home
+ * screen rows: opens the search, a movie or series page, or plays a channel.
+ */
+private suspend fun handleIncoming(ctx: android.content.Context, intent: android.content.Intent, nav: Nav) {
+    val p = Store.playlist(Store.lastPlaylistId) ?: Store.playlists().firstOrNull() ?: return
+    val query = intent.getStringExtra(android.app.SearchManager.QUERY)
+    when {
+        intent.action == android.content.Intent.ACTION_SEARCH ||
+            intent.action == android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH ||
+            intent.action == "com.google.android.gms.actions.SEARCH_ACTION" -> {
+            nav.popTo { it is Route.Home }
+            nav.push(Route.Dashboard(p))
+            nav.push(Route.Search(p, query.orEmpty()))
+        }
+        intent.data?.scheme == com.vipplayer.app.background.DeepLink.SCHEME && intent.data?.host == "open" -> {
+            val data = intent.data ?: return
+            val pl = Store.playlist(data.getQueryParameter("pid").orEmpty()) ?: p
+            val section = runCatching { Section.valueOf(data.getQueryParameter("s").orEmpty()) }.getOrNull() ?: return
+            val key = data.getQueryParameter("k").orEmpty()
+            val list = runCatching { Store.load(pl, section) }.getOrNull() ?: return
+            val ch = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                list.channels.firstOrNull { com.vipplayer.app.background.DeepLink.key(it.url) == key }
+            } ?: return
+            nav.popTo { it is Route.Home }
+            nav.push(Route.Dashboard(pl))
+            when {
+                ch.isSeriesRef -> nav.push(Route.Series(pl, ch))
+                section == Section.MOVIES && pl.type == com.vipplayer.app.data.PlaylistType.XTREAM -> nav.push(Route.Movie(pl, ch))
+                else -> {
+                    PlayerQueue.set(pl.id, listOf(ch), 0, live = section == Section.LIVE)
+                    PlayerLauncher.start(ctx)
+                }
+            }
         }
     }
 }

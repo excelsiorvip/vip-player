@@ -1,5 +1,9 @@
 package com.vipplayer.app
 
+import androidx.media3.common.MediaMetadata
+import androidx.mediarouter.app.MediaRouteChooserDialog
+import androidx.media3.cast.SessionAvailabilityListener
+import androidx.media3.cast.CastPlayer
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Pause
@@ -587,6 +591,65 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
+    // ----------------------------------------------------------------- Chromecast
+
+    private var castPlayer: CastPlayer? = null
+    private var casting by mutableStateOf(false)
+
+    private fun startCast() {
+        val cc = CastSupport.context(this) ?: run {
+            Toast.makeText(this, "Casting is not available on this device", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val cp = castPlayer ?: CastPlayer(cc).also { castPlayer = it }
+        cp.setSessionAvailabilityListener(object : SessionAvailabilityListener {
+            override fun onCastSessionAvailable() = sendToCast(cp)
+            override fun onCastSessionUnavailable() = backFromCast(cp)
+        })
+        if (cp.isCastSessionAvailable) {
+            sendToCast(cp)
+            return
+        }
+        val selector = cc.mergedSelector ?: return
+        handler.removeCallbacks(hideOverlay)
+        MediaRouteChooserDialog(android.view.ContextThemeWrapper(this, androidx.appcompat.R.style.Theme_AppCompat_NoActionBar)).apply {
+            routeSelector = selector
+            setOnDismissListener { showOverlay() }
+            show()
+        }
+    }
+
+    private fun sendToCast(cp: CastPlayer) {
+        val ch = channel
+        stopTimeshiftQuietly()
+        val pos = if (!live) player.currentPosition else 0L
+        player.pause()
+        paused = true
+        val url = CastSupport.castUrl(ch.url)
+        val meta = MediaMetadata.Builder().setTitle(ch.name)
+        if (ch.logo.startsWith("http")) meta.setArtworkUri(android.net.Uri.parse(ch.logo))
+        val item = MediaItem.Builder().setUri(url).setMimeType(CastSupport.mime(url)).setMediaMetadata(meta.build()).build()
+        cp.setMediaItem(item, pos)
+        cp.playWhenReady = true
+        cp.prepare()
+        casting = true
+        status = "Playing on your TV. Menu: stop casting"
+    }
+
+    private fun backFromCast(cp: CastPlayer) {
+        if (!casting) return
+        val pos = cp.currentPosition
+        casting = false
+        status = null
+        if (!live && pos > 0) player.seekTo(pos)
+        player.play()
+        paused = false
+    }
+
+    private fun stopCast() {
+        CastSupport.context(this)?.sessionManager?.endCurrentSession(true)
+    }
+
     private fun resetEpisodeHelpers() {
         upNextLeft = -1
         upNextCancelled = false
@@ -882,6 +945,11 @@ class PlayerActivity : ComponentActivity() {
             },
         )
         if (canPip) items.add("Picture-in-picture" to { enterPip() })
+        if (casting) {
+            items.add("Stop casting" to { stopCast() })
+        } else if (CastSupport.available(this)) {
+            items.add("Cast to TV (Chromecast)" to { startCast() })
+        }
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle(ch.name)
             .setItems(items.map { it.first }.toTypedArray()) { _, which -> items[which].second() }
@@ -1058,17 +1126,22 @@ class PlayerActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         saveProgress()
+        com.vipplayer.app.background.TvHome.sync(this)
         // Going back to the preview: leave the shared player playing.
         if (::player.isInitialized && !(borrowed && isFinishing)) player.pause()
     }
 
     override fun onStart() {
         super.onStart()
-        if (::player.isInitialized && !paused) player.play()
+        if (::player.isInitialized && !paused && !casting) player.play()
     }
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        castPlayer?.let {
+            it.setSessionAvailabilityListener(null)
+            it.release()
+        }
         if (tsUsed) {
             Timeshift.stop()
             if (borrowed && ::player.isInitialized) {

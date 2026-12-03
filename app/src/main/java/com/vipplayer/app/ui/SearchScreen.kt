@@ -1,5 +1,9 @@
 package com.vipplayer.app.ui
 
+import androidx.compose.material.icons.filled.Mic
+import android.speech.RecognizerIntent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 import android.content.Intent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -54,9 +58,9 @@ private sealed interface Row2 {
 
 /** One search box across Live TV, Movies and Series of a playlist. */
 @Composable
-fun SearchScreen(playlist: Playlist, nav: Nav) {
+fun SearchScreen(playlist: Playlist, nav: Nav, initial: String = "") {
     val ctx = LocalContext.current
-    var query by rememberSaveable { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf(initial) }
     var rows by remember { mutableStateOf<List<Row2>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
@@ -101,11 +105,29 @@ fun SearchScreen(playlist: Playlist, nav: Nav) {
 
     Column(Modifier.fillMaxSize()) {
         TopBar("Search · ${playlist.name}")
-        TvTextField(
-            query, { query = it }, "Channels, movies, series",
-            modifier = Modifier.padding(horizontal = 16.dp).focusRequester(focus),
-            leadingIcon = { Icon(Icons.Filled.Search, null) },
-        )
+        // Voice search with the remote's or phone's speech recognizer, when the device has one.
+        val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+            r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { query = it }
+        }
+        val voiceIntent = remember {
+            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_PROMPT, "Say a channel, movie or series")
+        }
+        val canVoice = remember { voiceIntent.resolveActivity(ctx.packageManager) != null }
+        androidx.compose.foundation.layout.Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            TvTextField(
+                query, { query = it }, "Channels, movies, series",
+                modifier = Modifier.weight(1f).focusRequester(focus),
+                leadingIcon = { Icon(Icons.Filled.Search, null) },
+            )
+            if (canVoice) {
+                Spacer(Modifier.width(10.dp))
+                FocusBox(onClick = { runCatching { voice.launch(voiceIntent) } }, shape = androidx.compose.foundation.shape.CircleShape, padding = PaddingValues(12.dp)) { f ->
+                    Icon(Icons.Filled.Mic, "Voice search", tint = if (f) VipColors.OnAccent else VipColors.Accent)
+                }
+            }
+        }
         Spacer(Modifier.height(8.dp))
         when {
             query.trim().length < 2 -> Hint("Type at least 2 letters")

@@ -125,6 +125,7 @@ fun DashboardScreen(playlist: Playlist, nav: Nav) {
     var counts by remember { mutableIntStateOf(0) }
     val first = remember { FocusRequester() }
     AutoFocus(first)
+    LaunchedEffect(playlist.id) { Store.lastPlaylistId = playlist.id }
 
     fun reload() {
         if (reloading) return
