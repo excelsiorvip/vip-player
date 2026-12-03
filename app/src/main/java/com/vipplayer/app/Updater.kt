@@ -23,9 +23,29 @@ object Updater {
     private const val BASE = "https://github.com/excelsiorvip/vip-player/releases/download/latest"
     private const val VERSION_URL = "$BASE/version.json"
 
-    data class Update(val versionCode: Int, val versionName: String, val apkUrl: String)
+    data class Update(
+        val versionCode: Int,
+        val versionName: String,
+        val apkUrl: String,
+        val notes: String = "",
+        /** Set by the admin panel: the update cannot be skipped. */
+        val force: Boolean = false,
+    )
 
-    suspend fun check(): Update? = withContext(Dispatchers.IO) {
+    suspend fun check(): Update? {
+        // The admin panel decides when it is in use and has published an update.
+        if (com.vipplayer.app.data.Panel.enabled) {
+            com.vipplayer.app.data.Panel.ensureFresh()
+            com.vipplayer.app.data.Panel.status?.update?.let { u ->
+                return if (u.versionCode > BuildConfig.VERSION_CODE && u.apk.isNotBlank()) {
+                    Update(u.versionCode, u.versionName.ifBlank { "${u.versionCode}" }, u.apk, u.notes, u.force)
+                } else null
+            }
+        }
+        return checkGitHub()
+    }
+
+    private suspend fun checkGitHub(): Update? = withContext(Dispatchers.IO) {
         runCatching {
             val req = Request.Builder().url(VERSION_URL).header("Cache-Control", "no-cache").build()
             Net.client.newCall(req).execute().use { res ->

@@ -1,0 +1,499 @@
+// VIP Player admin panel. Talks to the server's /admin/api.
+
+const DAY = 86400000;
+const $app = document.getElementById('app');
+
+// ---------- helpers ----------
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const fmtDate = (ms) => (ms ? new Date(ms).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : 'Never');
+const toInputDate = (ms) => (ms ? new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 10) : '');
+const fromInputDate = (v) => (v ? new Date(v + 'T23:59:59').getTime() : null);
+const shorten = (u) => (u.length > 60 ? u.slice(0, 57) + '…' : u);
+
+function ago(ms) {
+  if (!ms) return 'Never';
+  const s = (Date.now() - ms) / 1000;
+  if (s < 90) return 'Just now';
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  if (s < 30 * 86400) return `${Math.round(s / 86400)} days ago`;
+  return fmtDate(ms);
+}
+
+function addMonths(from, n) {
+  const d = new Date(from);
+  d.setMonth(d.getMonth() + n);
+  d.setHours(23, 59, 59, 0);
+  return d.getTime();
+}
+
+let toastTimer;
+function toast(msg, bad = false) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = 'show' + (bad ? ' bad' : '');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.className = ''), bad ? 6000 : 2500);
+}
+
+async function api(path, { method = 'GET', body } = {}) {
+  const res = await fetch('/admin/api' + path, {
+    method,
+    headers: body !== undefined || method !== 'GET' ? { 'Content-Type': 'application/json' } : {},
+    body: body !== undefined ? JSON.stringify(body) : method !== 'GET' ? '{}' : undefined,
+    credentials: 'same-origin',
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && path !== '/login') {
+    renderLogin();
+    throw new Error('Sign in again.');
+  }
+  if (!res.ok) throw new Error(data.error || `Server error (${res.status})`);
+  return data;
+}
+
+const stateLabel = { active: 'Active', trial: 'Trial', blocked: 'Blocked', inactive: 'Not activated', expired: 'Expired' };
+const pill = (st) => `<span class="pill ${st}">${stateLabel[st] || st}</span>`;
+
+// ---------- login ----------
+function renderLogin(err = '') {
+  $app.innerHTML = `
+  <div class="login"><form class="card stack" id="login">
+    <div class="brand"><div class="logo">VIP</div><div><h1>VIP Player Panel</h1><div class="dim small">Admin sign-in</div></div></div>
+    <label>Password<input name="password" type="password" autocomplete="current-password" required autofocus></label>
+    ${err ? `<div class="err">${esc(err)}</div>` : ''}
+    <button class="primary" type="submit">Sign in</button>
+  </form></div>`;
+  document.getElementById('login').onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = e.target.querySelector('button');
+    btn.disabled = true;
+    try {
+      await api('/login', { method: 'POST', body: { password: new FormData(e.target).get('password') } });
+      route();
+    } catch (ex) {
+      renderLogin(ex.message);
+    }
+  };
+}
+
+// ---------- shell ----------
+function shell(active, body) {
+  const link = (h, label) => `<a href="#/${h}" class="${active === h ? 'on' : ''}">${label}</a>`;
+  $app.innerHTML = `
+  <div class="shell">
+    <aside class="side">
+      <div class="brand"><div class="logo">VIP</div><b>VIP Panel</b></div>
+      <nav class="nav">
+        ${link('devices', 'Devices')}
+        ${link('offers', 'Offers')}
+        ${link('messages', 'Messages')}
+        ${link('update', 'App update')}
+        ${link('settings', 'Settings')}
+      </nav>
+      <div class="spacer"></div>
+      <nav class="nav"><a href="#" id="signout">Sign out</a></nav>
+    </aside>
+    <main>${body}</main>
+  </div>`;
+  document.getElementById('signout').onclick = async (e) => {
+    e.preventDefault();
+    await api('/logout', { method: 'POST' }).catch(() => {});
+    location.hash = '';
+    renderLogin();
+  };
+}
+
+async function route() {
+  const [page, arg] = location.hash.replace(/^#\/?/, '').split('/');
+  try {
+    switch (page) {
+      case 'device': return await pageDevice(decodeURIComponent(arg || ''));
+      case 'offers': return await pageOffers();
+      case 'messages': return await pageMessages();
+      case 'update': return await pageUpdate();
+      case 'settings': return await pageSettings();
+      default: return await pageDevices();
+    }
+  } catch (e) {
+    if (e.message !== 'Sign in again.') toast(e.message, true);
+  }
+}
+window.addEventListener('hashchange', route);
+
+function dialog(html, onSubmit, submitLabel = 'Save') {
+  const dlg = document.createElement('dialog');
+  dlg.innerHTML = `<form class="stack">${html}
+    <div class="err" hidden></div>
+    <div class="row" style="justify-content:flex-end"><button type="button" class="ghost" data-cancel>Cancel</button><button class="primary" type="submit">${submitLabel}</button></div></form>`;
+  document.body.appendChild(dlg);
+  const form = dlg.querySelector('form');
+  const err = dlg.querySelector('.err');
+  dlg.querySelector('[data-cancel]').onclick = () => dlg.close();
+  dlg.addEventListener('close', () => dlg.remove());
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = form.querySelector('[type=submit]');
+    btn.disabled = true;
+    try {
+      await onSubmit(new FormData(form), form);
+      dlg.close();
+    } catch (ex) {
+      err.hidden = false;
+      err.textContent = ex.message;
+    } finally {
+      btn.disabled = false;
+    }
+  };
+  dlg.showModal();
+  return dlg;
+}
+
+// ---------- devices ----------
+async function pageDevices() {
+  const [stats, devices] = await Promise.all([api('/stats'), api('/devices')]);
+  const q = sessionStorage.getItem('vip_q') || '';
+  const f = sessionStorage.getItem('vip_f') || '';
+  shell('devices', `
+    <div class="head"><h1 class="grow">Devices</h1><button class="primary" id="add">Add device</button></div>
+    <div class="stats">
+      <div class="stat"><b>${stats.total}</b><span>Devices · ${stats.online24h} online today</span></div>
+      <div class="stat"><b>${stats.active}</b><span>Active</span></div>
+      <div class="stat"><b>${stats.trial}</b><span>On trial</span></div>
+      <div class="stat"><b>${stats.expiring}</b><span>Expire within 7 days</span></div>
+    </div>
+    <div class="card">
+      <div class="row" style="margin-bottom:8px">
+        <input id="q" placeholder="Search by MAC, customer name or note" value="${esc(q)}" style="flex:1;min-width:200px">
+        <select id="f" style="width:auto">
+          <option value="">All</option>
+          ${Object.entries(stateLabel).map(([k, v]) => `<option value="${k}" ${f === k ? 'selected' : ''}>${v}</option>`).join('')}
+        </select>
+      </div>
+      <table class="table"><thead><tr><th>MAC</th><th>Customer</th><th class="hide-sm">Device</th><th class="hide-sm">Last online</th><th>Expires</th><th>Status</th></tr></thead>
+      <tbody id="rows"></tbody></table>
+    </div>`);
+  const rows = document.getElementById('rows');
+  const draw = () => {
+    const term = document.getElementById('q').value.trim().toLowerCase();
+    const flat = term.replace(/[:\-\s]/g, '');
+    const st = document.getElementById('f').value;
+    const list = devices.filter((d) => (!st || d.state === st) && (!term || d.mac.replace(/:/g, '').toLowerCase().includes(flat) || d.name.toLowerCase().includes(term) || d.notes.toLowerCase().includes(term)));
+    rows.innerHTML = list.length
+      ? list.map((d) => `<tr class="click" data-mac="${esc(d.mac)}"><td class="mono">${esc(d.mac)}</td>
+          <td>${esc(d.name) || '<span class="dim">No name</span>'}</td>
+          <td class="hide-sm small">${esc(d.model) || '<span class="dim">Not seen yet</span>'}${d.version ? `<div class="dim">v${esc(d.version)}</div>` : ''}</td>
+          <td class="hide-sm small">${ago(d.lastSeen)}</td>
+          <td>${fmtDate(d.expires)}</td><td>${pill(d.state)}</td></tr>`).join('')
+      : `<tr><td colspan="6" class="empty">${devices.length ? 'No device matches.' : 'No devices yet. They appear here by themselves the first time the app opens.'}</td></tr>`;
+    rows.querySelectorAll('tr[data-mac]').forEach((tr) => (tr.onclick = () => (location.hash = '#/device/' + encodeURIComponent(tr.dataset.mac))));
+  };
+  draw();
+  document.getElementById('q').oninput = (e) => {
+    sessionStorage.setItem('vip_q', e.target.value);
+    draw();
+  };
+  document.getElementById('f').onchange = (e) => {
+    sessionStorage.setItem('vip_f', e.target.value);
+    draw();
+  };
+  document.getElementById('add').onclick = () => dialog(`
+    <h2>Add device</h2>
+    <div class="dim small">Devices add themselves when the app opens. Use this to set one up before the customer has the app.</div>
+    <label>MAC shown in the app<input name="mac" class="mono" required placeholder="4A:7F:21:9C:0B:E3" autocomplete="off"></label>
+    <label>Customer name<input name="name" autocomplete="off"></label>
+    <label>Active for
+      <select name="months"><option value="1">1 month</option><option value="3">3 months</option><option value="6">6 months</option><option value="12" selected>12 months</option><option value="0">No end date</option></select>
+    </label>`, async (fd) => {
+    const months = +fd.get('months');
+    const d = await api('/devices', { method: 'POST', body: { mac: fd.get('mac'), name: fd.get('name'), expires: months ? addMonths(Date.now(), months) : null } });
+    location.hash = '#/device/' + encodeURIComponent(d.mac);
+  });
+}
+
+async function pageDevice(mac) {
+  const d = await api('/devices/' + encodeURIComponent(mac));
+  shell('devices', `
+    <div class="head"><a href="#/devices" class="btn ghost">‹ Devices</a><h1 class="grow mono">${esc(d.mac)}</h1>${pill(d.state)}</div>
+    <div class="stack">
+      <div class="card"><div class="stats" style="margin:0">
+        <div><span class="dim small">Device</span><div>${esc(d.model) || '—'}</div></div>
+        <div><span class="dim small">App version</span><div>${esc(d.version) || '—'}</div></div>
+        <div><span class="dim small">Last online</span><div>${ago(d.lastSeen)}</div></div>
+        <div><span class="dim small">IP address</span><div class="mono small">${esc(d.ip) || '—'}</div></div>
+      </div></div>
+
+      <form class="card stack" id="info">
+        <h2>Customer and subscription</h2>
+        <div class="grid2">
+          <label>Customer name<input name="name" value="${esc(d.name)}"></label>
+          <label>Status
+            <select name="status">
+              <option value="active" ${d.status === 'active' ? 'selected' : ''}>Active</option>
+              <option value="trial" ${d.status === 'trial' ? 'selected' : ''}>Trial</option>
+              <option value="inactive" ${d.status === 'inactive' ? 'selected' : ''}>Not activated (locked)</option>
+              <option value="blocked" ${d.status === 'blocked' ? 'selected' : ''}>Blocked</option>
+            </select>
+          </label>
+          <label>Expires on (empty = never)<input type="date" name="expires" value="${toInputDate(d.expires)}"></label>
+          <label>Activate or extend
+            <div class="row">${[1, 3, 6, 12].map((m) => `<button type="button" data-ext="${m}">+${m} mo</button>`).join('')}</div>
+          </label>
+        </div>
+        <label>Notes (only you see these)<textarea name="notes">${esc(d.notes)}</textarea></label>
+        <div class="row"><button class="primary" type="submit">Save changes</button><span style="flex:1"></span><button type="button" class="danger" id="del">Delete device</button></div>
+      </form>
+
+      <div class="card stack">
+        <div class="row"><h2 style="flex:1">Playlists</h2><button id="addpl">Add playlist</button></div>
+        ${d.playlists.length ? `<table class="table"><tbody>${d.playlists.map((p) => `
+          <tr><td><b>${esc(p.name)}</b><div class="dim small">${p.type === 'XTREAM' ? `Xtream · ${esc(p.server)} · ${esc(p.username)}` : `M3U · ${esc(shorten(p.url))}`}</div></td>
+          <td style="text-align:right;white-space:nowrap"><button data-edit="${p.id}">Edit</button> <button class="danger ghost" data-delpl="${p.id}">Remove</button></td></tr>`).join('')}</tbody></table>`
+          : '<div class="dim">No playlists. Add one and it appears in the app without the customer typing anything.</div>'}
+      </div>
+
+      <div class="card stack">
+        <div class="row"><h2 style="flex:1">Messages to this device</h2><button id="addmsg">Send message</button></div>
+        ${messageList(d.messages)}
+      </div>
+    </div>`);
+
+  const form = document.getElementById('info');
+  form.querySelectorAll('[data-ext]').forEach((b) => (b.onclick = () => {
+    const cur = fromInputDate(form.expires.value);
+    const base = cur && cur > Date.now() ? cur : Date.now();
+    form.expires.value = toInputDate(addMonths(base, +b.dataset.ext));
+    if (form.status.value !== 'blocked') form.status.value = 'active';
+  }));
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(form);
+    try {
+      await api('/devices/' + encodeURIComponent(d.mac), { method: 'PATCH', body: { name: f.get('name'), status: f.get('status'), expires: fromInputDate(f.get('expires')), notes: f.get('notes') } });
+      toast('Saved. The device picks it up the next time it opens or within 30 minutes.');
+      route();
+    } catch (ex) { toast(ex.message, true); }
+  };
+  document.getElementById('del').onclick = async () => {
+    if (!confirm(`Delete ${d.mac}? Its playlists are removed. If the app opens again, it comes back as a new device.`)) return;
+    await api('/devices/' + encodeURIComponent(d.mac), { method: 'DELETE' });
+    location.hash = '#/devices';
+  };
+  document.getElementById('addpl').onclick = () => playlistDialog(d.mac, null);
+  document.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => playlistDialog(d.mac, d.playlists.find((p) => p.id === +b.dataset.edit))));
+  document.querySelectorAll('[data-delpl]').forEach((b) => (b.onclick = async () => {
+    if (!confirm('Remove this playlist from the device?')) return;
+    await api('/playlists/' + b.dataset.delpl, { method: 'DELETE' });
+    route();
+  }));
+  document.getElementById('addmsg').onclick = () => messageDialog(d.mac);
+  bindMessageDeletes();
+}
+
+function playlistDialog(mac, p) {
+  const type = p?.type || 'XTREAM';
+  const dlg = dialog(`
+    <h2>${p ? 'Edit playlist' : 'Add playlist'}</h2>
+    <label>Type<select name="type"><option value="XTREAM" ${type === 'XTREAM' ? 'selected' : ''}>Xtream Codes login</option><option value="M3U" ${type === 'M3U' ? 'selected' : ''}>M3U link</option></select></label>
+    <label>Name shown in the app<input name="name" required maxlength="60" value="${esc(p?.name || 'VIP')}"></label>
+    <div data-t="XTREAM" class="stack">
+      <label>Server URL<input name="server" placeholder="http://host:8080" value="${esc(p?.server)}"></label>
+      <div class="grid2"><label>Username<input name="username" autocomplete="off" value="${esc(p?.username)}"></label>
+      <label>Password<input name="password" autocomplete="off" value="${esc(p?.password)}"></label></div>
+    </div>
+    <div data-t="M3U" class="stack"><label>M3U link<input name="url" placeholder="http://…/get.php?…" value="${esc(p?.url)}"></label></div>`,
+  async (f) => {
+    const body = Object.fromEntries(f.entries());
+    if (p) await api('/playlists/' + p.id, { method: 'PUT', body });
+    else await api('/devices/' + encodeURIComponent(mac) + '/playlists', { method: 'POST', body });
+    toast('Saved. It shows up in the app the next time it opens.');
+    route();
+  });
+  const sel = dlg.querySelector('[name=type]');
+  const sync = () => dlg.querySelectorAll('[data-t]').forEach((el) => (el.hidden = el.dataset.t !== sel.value));
+  sel.onchange = sync;
+  sync();
+}
+
+// ---------- messages ----------
+function messageList(list) {
+  const now = Date.now();
+  if (!list.length) return '<div class="dim">No messages. A message pops up once on the TV the next time the app opens.</div>';
+  return `<table class="table"><tbody>${list.map((m) => `
+    <tr><td><b>${esc(m.title)}</b><div class="small" style="white-space:pre-wrap">${esc(m.body)}</div>
+      <div class="dim small">Sent ${fmtDate(m.created)}${m.expires ? ` · ${m.expires < now ? 'ended' : 'shows until'} ${fmtDate(m.expires)}` : ''}</div></td>
+    <td style="text-align:right"><button class="danger ghost" data-delmsg="${m.id}">Delete</button></td></tr>`).join('')}</tbody></table>`;
+}
+
+function bindMessageDeletes() {
+  document.querySelectorAll('[data-delmsg]').forEach((b) => (b.onclick = async () => {
+    if (!confirm('Delete this message?')) return;
+    await api('/messages/' + b.dataset.delmsg, { method: 'DELETE' });
+    route();
+  }));
+}
+
+function messageDialog(mac) {
+  dialog(`
+    <h2>${mac ? `Message to ${esc(mac)}` : 'Message to every device'}</h2>
+    <label>Title<input name="title" required maxlength="80"></label>
+    <label>Message<textarea name="body" maxlength="1000"></textarea></label>
+    <label>Stop showing after (optional)<input type="date" name="expires"></label>`, async (f) => {
+    await api('/messages', { method: 'POST', body: { mac, title: f.get('title'), body: f.get('body'), expires: fromInputDate(f.get('expires')) } });
+    toast('Sent. It pops up the next time the app opens.');
+    route();
+  }, 'Send');
+}
+
+async function pageMessages() {
+  const list = await api('/messages');
+  shell('messages', `
+    <div class="head"><h1 class="grow">Messages to every device</h1><button class="primary" id="add">New message</button></div>
+    <div class="card stack">
+      <div class="dim small">Each message pops up once on every device. To message one customer, open their device.</div>
+      ${messageList(list)}
+    </div>`);
+  document.getElementById('add').onclick = () => messageDialog(null);
+  bindMessageDeletes();
+}
+
+// ---------- offers ----------
+async function pageOffers() {
+  const list = await api('/offers');
+  shell('offers', `
+    <div class="head"><h1 class="grow">Offers</h1><button class="primary" id="add">New offer</button></div>
+    <div class="stack">
+      ${list.length ? list.map((o) => `
+        <div class="card offer">
+          ${o.image ? `<img src="${esc(o.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<div class="ph"></div>'}
+          <div><h3>${esc(o.title)} ${o.active ? '' : '<span class="pill inactive">Hidden</span>'}</h3><div class="dim small">${esc(o.body)}</div>${o.link ? `<div class="small">${esc(o.link)}</div>` : ''}</div>
+          <div class="row"><button data-edit="${o.id}">Edit</button><button class="danger ghost" data-del="${o.id}">Delete</button></div>
+        </div>`).join('') : '<div class="card empty">No offers. They show on the Offers screen in the app.</div>'}
+    </div>`);
+  document.getElementById('add').onclick = () => offerDialog(null);
+  document.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => offerDialog(list.find((o) => o.id === +b.dataset.edit))));
+  document.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => {
+    if (!confirm('Delete this offer?')) return;
+    await api('/offers/' + b.dataset.del, { method: 'DELETE' });
+    route();
+  }));
+}
+
+function offerDialog(o) {
+  dialog(`
+    <h2>${o ? 'Edit offer' : 'New offer'}</h2>
+    <label>Title<input name="title" required maxlength="80" value="${esc(o?.title)}"></label>
+    <label>Details<textarea name="body" maxlength="1000">${esc(o?.body)}</textarea></label>
+    <label>Image link (optional)<input name="image" placeholder="https://…/banner.jpg" value="${esc(o?.image)}"></label>
+    <label>Contact shown under it (optional)<input name="link" placeholder="WhatsApp +1 555 0100" value="${esc(o?.link)}"></label>
+    <label class="check"><input type="checkbox" name="active" ${!o || o.active ? 'checked' : ''}> Show in the app</label>`, async (f) => {
+    const body = { title: f.get('title'), body: f.get('body'), image: f.get('image'), link: f.get('link'), active: !!f.get('active') };
+    await api(o ? '/offers/' + o.id : '/offers', { method: o ? 'PUT' : 'POST', body });
+    route();
+  });
+}
+
+// ---------- update ----------
+async function pageUpdate() {
+  const s = await api('/settings');
+  const u = s.update || {};
+  shell('update', `
+    <div class="head"><h1 class="grow">App update</h1></div>
+    <form class="card stack" id="f">
+      <div class="dim small">Every device with a lower version code offers this version when the app opens.
+        With nothing published here, the app checks the newest GitHub build itself.</div>
+      <div class="row"><button type="button" id="gh">Use the newest GitHub build</button><span class="dim small" id="ghinfo"></span></div>
+      <div class="grid2">
+        <label>Version code<input name="versionCode" type="number" min="1" value="${esc(u.versionCode || '')}"></label>
+        <label>Version name<input name="versionName" value="${esc(u.versionName || '')}" placeholder="0.4.40"></label>
+      </div>
+      <label>APK link<input name="apk" value="${esc(u.apk || '')}" placeholder="https://…/VIP-Player.apk"></label>
+      <label>What's new (optional)<textarea name="notes">${esc(u.notes || '')}</textarea></label>
+      <label class="check"><input type="checkbox" name="force" ${u.force ? 'checked' : ''}> Required update (customers cannot skip it)</label>
+      <div class="row"><button class="primary" type="submit">Publish update</button>${s.update ? '<button type="button" class="danger ghost" id="clear">Stop offering this update</button>' : ''}</div>
+    </form>`);
+  const form = document.getElementById('f');
+  document.getElementById('gh').onclick = async () => {
+    const info = document.getElementById('ghinfo');
+    info.textContent = 'Checking…';
+    try {
+      const b = await api('/github-latest');
+      form.versionCode.value = b.versionCode;
+      form.versionName.value = b.versionName;
+      form.apk.value = b.apk;
+      info.textContent = `Newest build: ${b.versionName}`;
+    } catch (e) {
+      info.textContent = e.message;
+    }
+  };
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(form);
+    try {
+      await api('/settings', { method: 'PUT', body: { update: { versionCode: +f.get('versionCode'), versionName: f.get('versionName'), apk: f.get('apk'), notes: f.get('notes'), force: !!f.get('force') } } });
+      toast('Published.');
+      route();
+    } catch (ex) { toast(ex.message, true); }
+  };
+  const clear = document.getElementById('clear');
+  if (clear) clear.onclick = async () => {
+    await api('/settings', { method: 'PUT', body: { update: null } });
+    route();
+  };
+}
+
+// ---------- settings ----------
+async function pageSettings() {
+  const s = await api('/settings');
+  shell('settings', `
+    <div class="head"><h1 class="grow">Settings</h1></div>
+    <div class="stack">
+      <form class="card stack" id="f">
+        <h2>New devices</h2>
+        <label>The first time the app opens on a new device
+          <select name="newDevices">
+            <option value="trial" ${s.newDevices === 'trial' ? 'selected' : ''}>Free trial, then locked until you activate it</option>
+            <option value="locked" ${s.newDevices === 'locked' ? 'selected' : ''}>Locked until you activate it</option>
+            <option value="free" ${s.newDevices === 'free' ? 'selected' : ''}>Free, never locked</option>
+          </select>
+        </label>
+        <label>Trial length in days<input type="number" name="trialDays" min="1" max="90" value="${esc(s.trialDays)}"></label>
+        <label>Your contact, shown on the locked screen<input name="support" value="${esc(s.support)}" placeholder="WhatsApp +1 555 0100"></label>
+        <div><button class="primary" type="submit">Save settings</button></div>
+      </form>
+      <form class="card stack" id="pw">
+        <h2>Admin password</h2>
+        <div class="grid2"><label>New password<input type="password" name="p1" minlength="8" required autocomplete="new-password"></label>
+        <label>Repeat it<input type="password" name="p2" minlength="8" required autocomplete="new-password"></label></div>
+        <div><button type="submit">Change password</button></div>
+      </form>
+    </div>`);
+  document.getElementById('f').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    try {
+      await api('/settings', { method: 'PUT', body: { newDevices: f.get('newDevices'), trialDays: +f.get('trialDays'), support: f.get('support') } });
+      toast('Saved.');
+    } catch (ex) { toast(ex.message, true); }
+  };
+  document.getElementById('pw').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    if (f.get('p1') !== f.get('p2')) return toast('The passwords do not match.', true);
+    try {
+      await api('/password', { method: 'POST', body: { password: f.get('p1') } });
+      toast('Password changed.');
+      e.target.reset();
+    } catch (ex) { toast(ex.message, true); }
+  };
+}
+
+// ---------- start ----------
+(async () => {
+  try {
+    await api('/me');
+    route();
+  } catch {
+    if (!$app.innerHTML) renderLogin();
+  }
+})();

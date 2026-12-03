@@ -66,6 +66,14 @@ fun HomeScreen(nav: Nav) {
         Store.warm(playlists)
         Store.autoRefresh()
     }
+    // Playlists assigned in the admin panel arrive with a check-in.
+    val panelRevision = com.vipplayer.app.data.Panel.revision
+    LaunchedEffect(panelRevision) {
+        if (panelRevision > 0) {
+            playlists = Store.playlists()
+            Store.warm(playlists)
+        }
+    }
 
     Column(Modifier.fillMaxSize().padding(24.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -75,6 +83,16 @@ fun HomeScreen(nav: Nav) {
             FocusBox(onClick = { nav.push(Route.Settings) }, padding = PaddingValues(10.dp)) {
                 Icon(Icons.Filled.Settings, "Settings")
             }
+        }
+        if (com.vipplayer.app.data.Panel.enabled) {
+            // The MAC customers read out to their provider, and their subscription.
+            val st = com.vipplayer.app.data.Panel.status
+            Text(
+                "MAC ${com.vipplayer.app.data.Panel.mac}" + (st?.let { " · " + subscriptionLine(it) } ?: ""),
+                fontSize = 13.sp,
+                color = VipColors.TextDim,
+                modifier = Modifier.padding(top = 6.dp, start = 44.dp),
+            )
         }
         Spacer(Modifier.height(20.dp))
         if (playlists.isEmpty()) {
@@ -87,7 +105,11 @@ fun HomeScreen(nav: Nav) {
                 Spacer(Modifier.height(16.dp))
                 Text("No playlists yet", fontSize = 18.sp)
                 Spacer(Modifier.height(6.dp))
-                Text("Add an M3U link or an Xtream Codes login to start.", color = VipColors.TextDim)
+                Text(
+                    if (com.vipplayer.app.data.Panel.enabled) "Your provider adds playlists to MAC ${com.vipplayer.app.data.Panel.mac}, or add your own."
+                    else "Add an M3U link or an Xtream Codes login to start.",
+                    color = VipColors.TextDim,
+                )
                 Spacer(Modifier.height(24.dp))
                 FocusBox(
                     onClick = { nav.push(Route.Add(null)) },
@@ -186,14 +208,17 @@ fun HomeScreen(nav: Nav) {
                             playlists = Store.playlists()
                         }
                     }
-                    MenuItem(Icons.Filled.Edit, "Edit") {
-                        close()
-                        nav.push(Route.Add(p))
-                    }
-                    MenuItem(Icons.Filled.Delete, "Delete") {
-                        close()
-                        Store.delete(p.id)
-                        playlists = Store.playlists()
+                    // Playlists from the provider's panel are managed there.
+                    if (!com.vipplayer.app.data.Panel.isPanelPlaylist(p)) {
+                        MenuItem(Icons.Filled.Edit, "Edit") {
+                            close()
+                            nav.push(Route.Add(p))
+                        }
+                        MenuItem(Icons.Filled.Delete, "Delete") {
+                            close()
+                            Store.delete(p.id)
+                            playlists = Store.playlists()
+                        }
                     }
                 }
             },

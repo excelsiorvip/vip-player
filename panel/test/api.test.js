@@ -1,0 +1,119 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createApp, normMac } from '../src/server.js';
+
+async function start() {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vip-panel-'));
+  const { app } = createApp({ dataDir, adminPassword: 'secret-pass', sessionSecret: 'x' });
+  const server = app.listen(0);
+  await new Promise((r) => server.once('listening', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  let cookie = '';
+  const call = async (p, method = 'GET', body) => {
+    const r = await fetch(base + p, {
+      method,
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: body === undefined ? (method === 'GET' ? undefined : '{}') : JSON.stringify(body),
+    });
+    const sc = r.headers.get('set-cookie');
+    if (sc) cookie = sc.split(';')[0];
+    return { status: r.status, body: await r.json() };
+  };
+  return { server, call };
+}
+
+const hello = (mac, extra = {}) => ({ mac, secret: 'device-secret-0123456789', model: 'Test TV', version: '0.4.40', versionCode: 140, ...extra });
+
+test('normMac', () => {
+  assert.equal(normMac('4a7f219c0be3'), '4A:7F:21:9C:0B:E3');
+  assert.equal(normMac('4A-7F-21-9C-0B-E3'), '4A:7F:21:9C:0B:E3');
+  assert.equal(normMac('123'), null);
+});
+
+test('device check-in, trial, playlists, lock, update', async () => {
+  const { server, call } = await start();
+  try {
+    // A new device registers itself on a trial.
+    let r = await call('/api/v1/hello', 'POST', hello('4A:7F:21:9C:0B:E3'));
+    assert.equal(r.status, 200);
+    assert.equal(r.body.state, 'trial');
+    assert.equal(r.body.locked, false);
+    assert.ok(r.body.expires > Date.now() + 6 * 86400000);
+
+    // Another install cannot take over the MAC.
+    r = await call('/api/v1/hello', 'POST', hello('4A:7F:21:9C:0B:E3', { secret: 'another-secret-0123456789' }));
+    assert.equal(r.status, 409);
+
+    // Admin endpoints need a session.
+    r = await call('/admin/api/devices');
+    assert.equal(r.status, 401);
+    r = await call('/admin/api/login', 'POST', { password: 'wrong' });
+    assert.equal(r.status, 401);
+    r = await call('/admin/api/login', 'POST', { password: 'secret-pass' });
+    assert.equal(r.status, 200);
+
+    r = await call('/admin/api/devices');
+    assert.equal(r.body.length, 1);
+    assert.equal(r.body[0].model, 'Test TV');
+
+    // Activate and assign a playlist.
+    r = await call('/admin/api/devices/4A7F219C0BE3', 'PATCH', { status: 'active', expires: Date.now() + 30 * 86400000, name: 'Ali' });
+    assert.equal(r.body.state, 'active');
+    r = await call('/admin/api/devices/4A7F219C0BE3/playlists', 'POST', { type: 'XTREAM', name: 'VIP', server: 'host.tv:8080', username: 'u', password: 'p' });
+    assert.equal(r.status, 200);
+    r = await call('/admin/api/devices/4A7F219C0BE3/playlists', 'POST', { type: 'M3U', name: 'Bad', url: 'ftp://x' });
+    assert.equal(r.status, 400);
+
+    await call('/admin/api/offers', 'POST', { title: 'Black Friday', body: '12 months for 10', active: true });
+    await call('/admin/api/messages', 'POST', { title: 'Hello all', body: 'Welcome' });
+    await call('/admin/api/messages', 'POST', { mac: '4A:7F:21:9C:0B:E3', title: 'Just you', body: 'Hi' });
+    await call('/admin/api/settings', 'PUT', { update: { versionCode: 150, versionName: '0.4.50', apk: 'https://example.com/a.apk', force: true } });
+
+    r = await call('/api/v1/hello', 'POST', hello('4A:7F:21:9C:0B:E3'));
+    assert.equal(r.body.state, 'active');
+    assert.equal(r.body.name, 'Ali');
+    assert.equal(r.body.playlists.length, 1);
+    assert.equal(r.body.playlists[0].server, 'http://host.tv:8080');
+    assert.equal(r.body.offers.length, 1);
+    assert.equal(r.body.messages.length, 2);
+    assert.equal(r.body.update.versionCode, 150);
+    assert.equal(r.body.update.force, true);
+
+    // Up-to-date apps get no update; another device does not see the private message.
+    r = await call('/api/v1/hello', 'POST', hello('00:11:22:33:44:55', { versionCode: 150 }));
+    assert.equal(r.body.update, null);
+    assert.equal(r.body.messages.length, 1);
+
+    // Expired and blocked devices are locked and get no playlists.
+    await call('/admin/api/devices/4A:7F:21:9C:0B:E3', 'PATCH', { expires: Date.now() - 1000 });
+    r = await call('/api/v1/hello', 'POST', hello('4A:7F:21:9C:0B:E3'));
+    assert.equal(r.body.state, 'expired');
+    assert.equal(r.body.locked, true);
+    assert.equal(r.body.playlists.length, 0);
+    await call('/admin/api/devices/4A:7F:21:9C:0B:E3', 'PATCH', { status: 'blocked', expires: null });
+    r = await call('/api/v1/hello', 'POST', hello('4A:7F:21:9C:0B:E3'));
+    assert.equal(r.body.state, 'blocked');
+
+    // "Locked" mode for new devices.
+    await call('/admin/api/settings', 'PUT', { newDevices: 'locked' });
+    r = await call('/api/v1/hello', 'POST', hello('AA:BB:CC:DD:EE:FF'));
+    assert.equal(r.body.state, 'inactive');
+    assert.equal(r.body.locked, true);
+
+    r = await call('/admin/api/stats');
+    assert.equal(r.body.total, 3);
+
+    // Password change invalidates the old password.
+    await call('/admin/api/password', 'POST', { password: 'new-password-1' });
+    await call('/admin/api/logout', 'POST');
+    r = await call('/admin/api/login', 'POST', { password: 'secret-pass' });
+    assert.equal(r.status, 401);
+    r = await call('/admin/api/login', 'POST', { password: 'new-password-1' });
+    assert.equal(r.status, 200);
+  } finally {
+    server.close();
+  }
+});

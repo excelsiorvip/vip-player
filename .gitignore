@@ -5,3 +5,6 @@ local.properties
 *.iml
 key.properties
 release.jks
+panel/node_modules/
+panel/data/
+panel/.env

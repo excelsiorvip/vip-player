@@ -3,6 +3,7 @@ name: Build APK
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -34,6 +35,8 @@ jobs:
         env:
           # Optional: built-in TMDB key for actor photos (repository secret, never in the code).
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          # Optional: the admin panel address, e.g. https://panel.example.com (repository variable).
+          PANEL_URL: ${{ vars.PANEL_URL }}
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon testReleaseUnitTest assembleRelease
@@ -50,9 +53,24 @@ jobs:
           path: out/*.apk
 
       - name: Publish to the "latest" release
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --yes --cleanup-tag || true
           gh release create latest out/VIP-Player.apk out/version.json --title "VIP Player (latest build)" \
             --notes "Built from ${GITHUB_SHA::7}. One APK for every Android device (phones, tablets, Android TV, TV boxes, emulators of any CPU type), Android 5.0 and newer."
+
+  panel:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: panel
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm test
+      - run: docker build -t vip-panel .

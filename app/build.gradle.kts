@@ -26,6 +26,9 @@ android {
         // Built-in TMDB key, from the CI secret TMDB_API_KEY (empty when not set).
         val tmdb = (System.getenv("TMDB_API_KEY") ?: "").filter { it.isLetterOrDigit() || it in "._-" }
         buildConfigField("String", "TMDB_KEY", "\"$tmdb\"")
+        // Admin panel address, from the CI variable PANEL_URL (empty = no panel; can be set in Settings).
+        val panel = (System.getenv("PANEL_URL") ?: "").trim().filter { it.isLetterOrDigit() || it in ":/._-" }
+        buildConfigField("String", "PANEL_URL", "\"$panel\"")
     }
 
     signingConfigs {
