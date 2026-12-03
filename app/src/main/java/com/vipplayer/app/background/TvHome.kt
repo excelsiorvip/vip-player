@@ -136,7 +136,9 @@ object TvHome {
                 b.setPosterArtUri(Uri.parse(item.channel.logo))
                 b.setPosterArtAspectRatio(TvContractCompat.WatchNextPrograms.ASPECT_RATIO_2_3)
             }
-            runCatching { helper.publishWatchNextItem(b.build()) }.getOrNull()?.let { next.add(it.toString()) }
+            runCatching {
+                ctx.contentResolver.insert(TvContractCompat.WatchNextPrograms.CONTENT_URI, b.build().toContentValues())
+            }.getOrNull()?.let { next.add(android.content.ContentUris.parseId(it).toString()) }
         }
         prefs.edit().putStringSet("watchnext", next).apply()
     }
