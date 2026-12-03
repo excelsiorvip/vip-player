@@ -185,4 +185,18 @@ button.stat { display: block; width: 100%; }
 .pill, td.code { white-space: nowrap; }
 .pcode { text-decoration: none; }
 .pcard .row button { flex: 1; }
-@media (min-width: 761px) and (max-width: 1250px) { .table.cards td[data-l="MAC"], .table.cards th:nth-child(2) { display: none; } }
+@media (min-width: 761px) and (max-width: 1360px) { .devtable td[data-l="MAC"], .devtable th:nth-child(3) { display: none; } }
+
+/* Bulk selection, customers, activity */
+.bulk { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 10px 12px; margin-bottom: 8px; border: 1px solid rgba(217,180,74,.5); border-radius: 10px; background: rgba(217,180,74,.08); position: sticky; top: 8px; z-index: 2; }
+.bulk b { margin-right: 6px; color: var(--gold2); }
+.table .sel { width: 34px; }
+.table .sel input { width: 18px; height: 18px; accent-color: var(--gold); cursor: pointer; }
+.nowrap { white-space: nowrap; }
+.table.act td { font-size: 14px; }
+@media (max-width: 760px) {
+  .table.cards td.sel { position: absolute; left: 0; top: 14px; }
+  .table.cards tr { position: relative; }
+  .table.cards tr:has(td.sel) { padding-left: 34px; }
+  .bulk { top: 4px; }
+}
