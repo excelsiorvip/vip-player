@@ -35,6 +35,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material.icons.outlined.Dns
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.outlined.DeveloperBoard
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.outlined.Memory
@@ -95,6 +97,7 @@ private val settingGroups = listOf(
     SettingGroup("Backup", Icons.Outlined.Backup, listOf("Back up", "Restore")),
     SettingGroup("Start on boot", Icons.Outlined.PowerSettingsNew, listOf("Open on device start")),
     SettingGroup("Clear cache", Icons.Outlined.CleaningServices, listOf("Clear cache")),
+    SettingGroup("Device", Icons.Outlined.Tv, listOf("Device MAC", "Panel server")),
     SettingGroup("About", Icons.Outlined.Info, listOf("About")),
 )
 
@@ -365,6 +368,18 @@ private fun settingRows(
             Toast.makeText(ctx, "Cache cleared", Toast.LENGTH_SHORT).show()
         },
         Triple(
+            Icons.Outlined.Badge,
+            "Device MAC",
+            com.vipplayer.app.data.Panel.mac + (com.vipplayer.app.data.Panel.status?.let { s ->
+                " · " + com.vipplayer.app.ui.subscriptionLine(s)
+            } ?: ""),
+        ) to {},
+        Triple(
+            Icons.Outlined.Dns,
+            "Panel server",
+            com.vipplayer.app.data.Panel.url.ifEmpty { "Not set" },
+        ) to { setPicker("panel") },
+        Triple(
             Icons.Outlined.Info,
             "About",
             "VIP Player ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE}) · ExoPlayer ${MediaLibraryInfo.VERSION}",
@@ -455,6 +470,48 @@ private fun SettingsDialogs(
                         setPicker(null)
                         changed()
                     }) { Text("Remove") }
+                },
+            )
+        }
+        "panel" -> {
+            var text by remember { mutableStateOf(com.vipplayer.app.data.Panel.url) }
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            AlertDialog(
+                onDismissRequest = { setPicker(null) },
+                containerColor = VipColors.Surface,
+                title = { Text("Panel server", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column {
+                        Text(
+                            "The address of your provider's panel, for example https://panel.example.com. " +
+                                "It sends your playlists, subscription, offers and updates.",
+                            fontSize = 13.sp,
+                            color = VipColors.TextDim,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        TvTextField(text, { text = it }, "https://…", keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri)
+                    }
+                },
+                confirmButton = {
+                    FocusBox(onClick = {
+                        var v = text.trim()
+                        if (v.isNotEmpty() && !v.startsWith("http://") && !v.startsWith("https://")) v = "https://$v"
+                        com.vipplayer.app.data.Panel.setUrl(v)
+                        setPicker(null)
+                        changed()
+                        scope.launch {
+                            val ok = com.vipplayer.app.data.Panel.sync()
+                            if (v.isNotEmpty()) Toast.makeText(ctx, if (ok) "Connected to the panel" else "Could not reach the panel", Toast.LENGTH_SHORT).show()
+                        }
+                    }) { Text("Save") }
+                },
+                dismissButton = {
+                    FocusBox(onClick = {
+                        com.vipplayer.app.data.Panel.setUrl(null)
+                        setPicker(null)
+                        changed()
+                        scope.launch { com.vipplayer.app.data.Panel.sync() }
+                    }) { Text("Use default") }
                 },
             )
         }

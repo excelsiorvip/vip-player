@@ -1,0 +1,54 @@
+# VIP Player admin panel
+
+A web panel for resellers, plus the API the app talks to. It runs on your own VPS with Docker,
+and Caddy gets the HTTPS certificate automatically.
+
+What it does:
+- **Devices.** Every app install checks in with its MAC (shown on the app's home screen) and appears here
+  by itself, with model, app version, IP and last online time.
+- **Playlists.** Assign Xtream logins or M3U links to a device. They appear in the app without the customer typing anything.
+- **Subscriptions.** Trial, active, not activated or blocked, with an expiry date. Locked devices show a screen with
+  their MAC and your contact, and get no playlists.
+- **Offers** on the app's Offers screen, and **messages** to every device or to one device (each pops up once).
+- **App updates.** Publish a version (optionally required) that every older app offers to install.
+
+## Install on a VPS
+
+You need an Ubuntu 22.04/24.04 VPS (1 vCPU, 1 GB RAM is plenty) and a domain or subdomain.
+
+1. At your domain's DNS provider, add an **A record**: `panel` (or any name) → your VPS's IP address.
+2. Log in to the VPS as root (`ssh root@YOUR_VPS_IP`) and run:
+   ```
+   curl -fsSL https://raw.githubusercontent.com/excelsiorvip/vip-player/main/panel/install.sh | bash
+   ```
+   It installs Docker, asks for the domain (e.g. `panel.example.com`) and an admin password, and starts everything.
+3. Open `https://panel.example.com` and sign in.
+4. Point the app at the panel: in GitHub, **Settings → Secrets and variables → Actions → Variables**, add a
+   repository variable `PANEL_URL` = `https://panel.example.com`. Every APK built after that checks in with your panel.
+   (On a device you can also set it in the app: **Settings → Panel server**.)
+
+## Day to day
+
+- **Update the panel:** `cd /opt/vip-player/panel && git pull && docker compose up -d --build`
+- **Back up:** copy `/opt/vip-player/panel/data/` (one SQLite file holds everything).
+- **Logs:** `cd /opt/vip-player/panel && docker compose logs -f panel`
+- **Forgot the password:** `cd /opt/vip-player/panel && docker compose exec panel node -e "const D=require('better-sqlite3');new D('/data/panel.db').prepare(\"DELETE FROM settings WHERE key='_adminHash'\").run()" && docker compose restart panel`
+  then the `ADMIN_PASSWORD` in `.env` works again.
+
+## How the app uses it
+
+`POST /api/v1/hello` with `{ mac, secret, model, version, versionCode }`. The app sends this at start-up and every
+30 minutes. The MAC and secret come from the device's Android ID, so a reinstall keeps the MAC. The first check-in binds
+the secret, so nobody else can claim that MAC and read its playlists. The answer holds the device state, expiry,
+playlists, offers, messages and any newer update.
+
+If the panel cannot be reached, the app keeps working with the last answer it saved.
+
+## Develop
+
+```
+cd panel
+npm install
+ADMIN_PASSWORD=test1234 npm start   # http://localhost:3000
+npm test
+```

@@ -29,7 +29,7 @@ import com.vipplayer.app.Updater
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-/** Checks once per app start; shows "Update available" when GitHub has a newer build. */
+/** Checks at app start (and when the admin panel publishes a version); shows "Update available". */
 @Composable
 fun UpdateCheck() {
     val ctx = LocalContext.current
@@ -37,7 +37,7 @@ fun UpdateCheck() {
     var update by remember { mutableStateOf<Updater.Update?>(null) }
     var downloading by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) { update = Updater.check() }
+    LaunchedEffect(com.vipplayer.app.data.Panel.status?.update?.versionCode) { update = Updater.check() }
     val u = update ?: return
 
     fun start() {
@@ -64,8 +64,8 @@ fun UpdateCheck() {
     }
 
     AlertDialog(
-        onDismissRequest = { if (!downloading) update = null },
-        properties = DialogProperties(dismissOnClickOutside = !downloading),
+        onDismissRequest = { if (!downloading && !u.force) update = null },
+        properties = DialogProperties(dismissOnClickOutside = !downloading && !u.force, dismissOnBackPress = !u.force),
         containerColor = VipColors.Surface,
         confirmButton = {},
         title = { Text("Update available", fontWeight = FontWeight.Bold) },
@@ -73,7 +73,14 @@ fun UpdateCheck() {
             val focus = remember { FocusRequester() }
             AutoFocus(focus)
             Column {
-                Text("Version ${u.versionName} is ready. The app downloads it and opens the installer.")
+                Text(
+                    if (u.force) "Version ${u.versionName} is required. The app downloads it and opens the installer."
+                    else "Version ${u.versionName} is ready. The app downloads it and opens the installer.",
+                )
+                if (u.notes.isNotBlank()) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(u.notes, color = VipColors.TextDim)
+                }
                 Spacer(Modifier.height(16.dp))
                 if (downloading) {
                     if (progress >= 0f) {
@@ -91,10 +98,12 @@ fun UpdateCheck() {
                             background = VipColors.SurfaceHigh,
                             padding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                         ) { Text("Update now", fontWeight = FontWeight.Bold) }
-                        FocusBox(
-                            onClick = { update = null },
-                            padding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-                        ) { Text("Later") }
+                        if (!u.force) {
+                            FocusBox(
+                                onClick = { update = null },
+                                padding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                            ) { Text("Later") }
+                        }
                     }
                 }
             }

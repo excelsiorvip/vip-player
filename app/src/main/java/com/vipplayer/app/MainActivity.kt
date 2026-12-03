@@ -128,10 +128,26 @@ private fun AppRoot() {
             handleIncoming(ctx, incoming, nav)
         }
     }
+    // Admin panel: check in at start and every 30 minutes while the app is open.
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        while (true) {
+            com.vipplayer.app.data.Panel.sync()
+            kotlinx.coroutines.delay(30 * 60_000L)
+        }
+    }
+    val panel = com.vipplayer.app.data.Panel.status
+    if (panel != null && panel.isLocked && com.vipplayer.app.data.Panel.enabled) {
+        Surface(Modifier.fillMaxSize(), color = androidx.compose.ui.graphics.Color.Transparent, contentColor = VipColors.Text) {
+            com.vipplayer.app.ui.LockScreen(panel)
+            UpdateCheck()
+        }
+        return
+    }
     Surface(Modifier.fillMaxSize().background(com.vipplayer.app.ui.VipGradient), color = androidx.compose.ui.graphics.Color.Transparent, contentColor = VipColors.Text) {
         val top = stack[stack.lastIndex]
         val wide = LocalConfiguration.current.screenWidthDp >= 600
         UpdateCheck()
+        com.vipplayer.app.ui.PanelMessages()
         val back: (() -> Unit)? = if (stack.size > 1) ({ nav.pop() }) else null
         holder.SaveableStateProvider(stack.size) {
           androidx.compose.runtime.CompositionLocalProvider(com.vipplayer.app.ui.LocalBack provides back) {
