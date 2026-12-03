@@ -59,6 +59,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -211,17 +216,25 @@ private fun BigTile(
     onClick: () -> Unit,
 ) {
     var glow by remember { mutableStateOf(false) }
+    // Only the focused card grows slightly and gets a soft gold glow; animated so it feels smooth on TV remotes.
+    val scale by animateFloatAsState(if (glow) 1.04f else 1f, tween(180), label = "tileScale")
+    val glowDp by animateDpAsState(if (glow) 26.dp else 0.dp, tween(180), label = "tileGlow")
     FocusBox(
         onClick = onClick,
         focusRequester = focus,
         shape = bigShape,
         padding = PaddingValues(0.dp),
-        modifier = modifier.shadow(if (glow) 24.dp else 0.dp, bigShape, ambientColor = VipColors.Accent, spotColor = VipColors.Accent),
+        modifier = modifier
+            .zIndex(if (glow) 1f else 0f)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .shadow(glowDp, bigShape, ambientColor = VipColors.Accent, spotColor = VipColors.Accent),
     ) { focused ->
         LaunchedEffect(focused) { glow = focused }
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             Image(painterResource(art), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x00000000), Color(0x26000000), Color(0x80000000)))))
+            // Readability: dark vignette behind the centred icon/title plus a darker bottom edge.
+            Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0x8C000000), Color(0x33000000), Color(0x00000000)))))
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x33000000), Color(0x00000000), Color(0x99000000)))))
             Box(
                 Modifier.fillMaxSize().border(
                     if (focused) 3.dp else 1.dp,
