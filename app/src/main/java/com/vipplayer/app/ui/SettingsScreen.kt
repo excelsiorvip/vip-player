@@ -32,7 +32,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material.icons.outlined.DeveloperBoard
+import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.Tv
+import androidx.compose.material.icons.outlined.FastForward
+import androidx.compose.material.icons.outlined.SkipNext
+import androidx.compose.material.icons.outlined.SlowMotionVideo
 import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.Info
@@ -76,6 +85,10 @@ private val settingGroups = listOf(
     SettingGroup("Languages", Icons.Outlined.RecordVoiceOver, listOf("Preferred audio language", "Subtitles")),
     SettingGroup("Subtitle style", Icons.Outlined.FormatSize, listOf("Subtitle size", "Subtitle colour", "Subtitle background")),
     SettingGroup("Video player", Icons.Outlined.OpenInNew, listOf("Video player")),
+    SettingGroup(
+        "Playback", Icons.Outlined.SlowMotionVideo,
+        listOf("Autoplay next episode", "Skip intro button", "Auto frame rate", "Buffer size", "Auto-reconnect", "Decoder", "User agent"),
+    ),
     SettingGroup("Parental control", Icons.Outlined.Lock, listOf("Parental PIN", "Show hidden categories")),
     SettingGroup("Theme", Icons.Outlined.ColorLens, listOf("Theme")),
     SettingGroup("TMDB", Icons.Outlined.VpnKey, listOf("TMDB key (actor photos)")),
@@ -122,6 +135,24 @@ private fun SettingTile(
         }
     }
 }
+
+private fun introLabel(s: Int) = if (s == 0) "Off" else "Jumps to ${s / 60}:%02d".format(s % 60)
+
+private val bufferChoices = listOf(
+    "small" to "Small: starts fastest",
+    "normal" to "Normal",
+    "large" to "Large: fewer stalls on weak internet",
+    "xl" to "Extra large: most stable, slower start",
+)
+
+private val reconnectChoices = listOf(0 to "Off", 3 to "3 tries", 8 to "8 tries (default)", -1 to "Keep trying")
+
+private val agentChoices = listOf(
+    "" to "Default (VLC)",
+    "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36" to "Chrome browser",
+    "IPTVSmartersPlayer" to "Smarters-compatible",
+    "okhttp/4.12.0" to "Plain (okhttp)",
+)
 
 private val subColors = listOf("white" to "White", "yellow" to "Yellow", "cyan" to "Cyan")
 
@@ -259,7 +290,7 @@ fun SettingsScreen() {
             confirmButton = {},
             title = { Text(g.label, fontWeight = FontWeight.Bold) },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
                     g.titles.mapNotNull { byTitle[it] }.forEachIndexed { i, (row, action) ->
                         val (icon, title, value) = row
                         SettingRow(icon, title, value, if (i == 0) dialogFocus else null) { action(); version++ }
@@ -302,6 +333,17 @@ private fun settingRows(
             Store.subtitleBackground = !Store.subtitleBackground
         },
         Triple(Icons.Outlined.OpenInNew, "Video player", PlayerLauncher.choices.firstOrNull { it.first == Store.externalPlayer }?.second ?: "VIP Player") to { setPicker("player") },
+        Triple(Icons.Outlined.SkipNext, "Autoplay next episode", if (Store.autoplayNext) "On: 15 s countdown in the end credits" else "Off") to {
+            Store.autoplayNext = !Store.autoplayNext
+        },
+        Triple(Icons.Outlined.FastForward, "Skip intro button", introLabel(Store.introSkipSeconds)) to { setPicker("intro") },
+        Triple(Icons.Outlined.Tv, "Auto frame rate", if (Store.autoFrameRate) "On: the TV follows the video's frame rate" else "Off") to {
+            Store.autoFrameRate = !Store.autoFrameRate
+        },
+        Triple(Icons.Outlined.Memory, "Buffer size", bufferChoices.firstOrNull { it.first == Store.bufferSize }?.second ?: "Normal") to { setPicker("buffer") },
+        Triple(Icons.Outlined.Wifi, "Auto-reconnect", reconnectChoices.firstOrNull { it.first == Store.reconnectTries }?.second ?: "${Store.reconnectTries} tries") to { setPicker("reconnect") },
+        Triple(Icons.Outlined.DeveloperBoard, "Decoder", if (Store.decoder == "software") "Software first" else "Automatic (hardware)") to { setPicker("decoder") },
+        Triple(Icons.Outlined.Badge, "User agent", agentChoices.firstOrNull { it.first == Store.userAgent }?.second ?: "Custom") to { setPicker("agent") },
         Triple(Icons.Outlined.VpnKey, "TMDB key (actor photos)", if (Store.tmdbKey.isNotBlank()) "Your own key" else if (com.vipplayer.app.BuildConfig.TMDB_KEY.isNotEmpty()) "Built in. Optional: use your own key" else "Not set") to { setPicker("tmdb") },
         Triple(Icons.Outlined.ColorLens, "Theme", Palettes.firstOrNull { it.id == Store.theme }?.label ?: "Black & gold") to { setPicker("theme") },
         Triple(Icons.Outlined.PowerSettingsNew, "Open on device start", if (Store.startOnBoot) "On" else "Off") to {
@@ -415,6 +457,60 @@ private fun SettingsDialogs(
                     }) { Text("Remove") }
                 },
             )
+        }
+        "intro" -> ChoiceDialog(
+            "Skip intro jumps to",
+            listOf(0, 30, 60, 90, 120, 180).map { it to introLabel(it) },
+            Store.introSkipSeconds,
+            { Store.introSkipSeconds = it; setPicker(null); changed() },
+            { setPicker(null) },
+        )
+        "buffer" -> ChoiceDialog("Buffer size", bufferChoices, Store.bufferSize, { Store.bufferSize = it; setPicker(null); changed() }, { setPicker(null) })
+        "reconnect" -> ChoiceDialog("Auto-reconnect", reconnectChoices, Store.reconnectTries, { Store.reconnectTries = it; setPicker(null); changed() }, { setPicker(null) })
+        "decoder" -> ChoiceDialog(
+            "Decoder",
+            listOf("auto" to "Automatic (hardware, falls back if it fails)", "software" to "Software first (fixes some glitchy streams, uses more CPU)"),
+            Store.decoder,
+            { Store.decoder = it; setPicker(null); changed() },
+            { setPicker(null) },
+        )
+        "agent" -> {
+            var custom by remember { mutableStateOf(false) }
+            if (!custom) {
+                ChoiceDialog(
+                    "User agent",
+                    agentChoices + ("\u0000custom" to "Custom…"),
+                    if (agentChoices.any { it.first == Store.userAgent }) Store.userAgent else "\u0000custom",
+                    {
+                        if (it == "\u0000custom") {
+                            custom = true
+                        } else {
+                            Store.userAgent = it; setPicker(null); changed()
+                        }
+                    },
+                    { setPicker(null) },
+                )
+            } else {
+                var text by remember { mutableStateOf(Store.userAgent) }
+                AlertDialog(
+                    onDismissRequest = { setPicker(null) },
+                    containerColor = VipColors.Surface,
+                    title = { Text("Custom user agent", fontWeight = FontWeight.Bold) },
+                    text = {
+                        Column {
+                            Text("Only change this if your provider asks for a specific one.", fontSize = 13.sp, color = VipColors.TextDim)
+                            Spacer(Modifier.height(10.dp))
+                            TvTextField(text, { text = it }, "User agent")
+                        }
+                    },
+                    confirmButton = {
+                        FocusBox(onClick = { Store.userAgent = text; setPicker(null); changed() }) { Text("Save") }
+                    },
+                    dismissButton = {
+                        FocusBox(onClick = { setPicker(null) }) { Text("Cancel") }
+                    },
+                )
+            }
         }
         "subs" -> ChoiceDialog(
             "Subtitles",

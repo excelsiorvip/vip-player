@@ -13,7 +13,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import com.vipplayer.app.data.Store
-import com.vipplayer.app.data.USER_AGENT
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 
 /** One place that builds players, so the full screen player, the preview and multi-screen behave the same. */
 @OptIn(UnstableApi::class)
@@ -24,13 +26,23 @@ object PlayerFactory {
      */
     fun create(ctx: Context, small: Boolean = false): ExoPlayer {
         val http = DefaultHttpDataSource.Factory()
-            .setUserAgent(USER_AGENT)
+            .setUserAgent(Store.streamAgent)
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(20_000)
         val loadControl = DefaultLoadControl.Builder()
             .apply {
-                if (small) setBufferDurationsMs(4_000, 15_000, 1_000, 2_000) else setBufferDurationsMs(15_000, 50_000, 1_500, 3_000)
+                if (small) {
+                    setBufferDurationsMs(4_000, 15_000, 1_000, 2_000)
+                } else {
+                    // min buffer, max buffer, needed to start, needed after a stall
+                    when (Store.bufferSize) {
+                        "small" -> setBufferDurationsMs(8_000, 25_000, 1_000, 2_000)
+                        "large" -> setBufferDurationsMs(30_000, 90_000, 2_500, 5_000)
+                        "xl" -> setBufferDurationsMs(60_000, 180_000, 4_000, 8_000)
+                        else -> setBufferDurationsMs(15_000, 50_000, 1_500, 3_000)
+                    }
+                }
             }
             .build()
         val trackSelector = DefaultTrackSelector(ctx).apply {
@@ -53,11 +65,20 @@ object PlayerFactory {
             if (small) b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
             setParameters(b)
         }
-        return ExoPlayer.Builder(ctx)
+        val renderers = DefaultRenderersFactory(ctx)
+            .setEnableDecoderFallback(true)
+            .setMediaCodecSelector(if (Store.decoder == "software") softwareFirst else MediaCodecSelector.DEFAULT)
+        return ExoPlayer.Builder(ctx, renderers)
             .setTrackSelector(trackSelector)
             .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, http)))
             .setLoadControl(loadControl)
             .build()
+    }
+
+    /** The device's software decoders first, hardware after: fixes some streams that glitch on weak chips. */
+    private val softwareFirst = MediaCodecSelector { mime, secure, tunneling ->
+        val all = MediaCodecUtil.getDecoderInfos(mime, secure, tunneling)
+        all.filter { it.softwareOnly } + all.filter { !it.softwareOnly }
     }
 
     fun item(url: String, forceHls: Boolean = false): MediaItem.Builder {

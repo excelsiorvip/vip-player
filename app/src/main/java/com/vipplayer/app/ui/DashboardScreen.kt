@@ -3,6 +3,8 @@ package com.vipplayer.app.ui
 import android.app.Activity
 import android.widget.Toast
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.StarBorder
@@ -160,7 +162,12 @@ fun DashboardScreen(playlist: Playlist, nav: Nav) {
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
         )
-        Column(Modifier.fillMaxSize().padding(horizontal = 30.dp, vertical = 14.dp)) {
+        val continueItems = rememberContinueItems(playlist)
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+        val viewport = maxHeight
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        // The home fills the screen; "Continue watching" peeks below it and scrolls in with Down.
+        Column(Modifier.fillMaxWidth().height(if (continueItems.isEmpty()) viewport else viewport - 30.dp).padding(horizontal = 30.dp, vertical = 14.dp)) {
             // ---- Top bar: logo | pill | clock
             Row(Modifier.fillMaxWidth().height(72.dp), verticalAlignment = Alignment.CenterVertically) {
                 Image(painterResource(R.drawable.vip_logo), "VIP Player", modifier = Modifier.height(64.dp))
@@ -199,6 +206,9 @@ fun DashboardScreen(playlist: Playlist, nav: Nav) {
                 SmallTile(Icons.Outlined.PowerSettingsNew, "Exit", m) { (ctx as? Activity)?.finishAffinity() }
             }
             Spacer(Modifier.height(6.dp))
+        }
+        ContinueWatchingRow(playlist, nav, continueItems, Modifier.padding(start = 30.dp, top = 4.dp, bottom = 24.dp))
+        }
         }
     }
 }

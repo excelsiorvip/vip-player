@@ -12,7 +12,6 @@ import androidx.core.app.ServiceCompat
 import com.vipplayer.app.MainActivity
 import com.vipplayer.app.R
 import com.vipplayer.app.data.Net
-import com.vipplayer.app.data.USER_AGENT
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -139,7 +138,7 @@ class RecordingService : Service() {
 
     // ---------------------------------------------------------------- copying
 
-    private fun request(url: String) = Request.Builder().url(url).header("User-Agent", USER_AGENT).build()
+    private fun request(url: String) = Request.Builder().url(url).header("User-Agent", com.vipplayer.app.data.Store.streamAgent).build()
 
     private suspend fun record(id: String, url: String, until: Long, out: OutputStream) {
         if (url.contains(".m3u8")) hls(id, url, until, out) else direct(id, url, until, out)

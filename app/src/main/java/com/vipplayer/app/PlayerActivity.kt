@@ -71,6 +71,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.border
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -156,6 +157,8 @@ object PlayerQueue {
  * movies), Left/Right = seek 10 s for movies, Menu = audio, subtitles,
  * picture size and favorite. Touch: tap = info, swipe up/down = next/previous.
  */
+private const val UP_NEXT_SECONDS = 15
+
 @OptIn(UnstableApi::class)
 class PlayerActivity : ComponentActivity() {
     companion object {
@@ -241,6 +244,7 @@ class PlayerActivity : ComponentActivity() {
             // Save the position of movies/episodes every 5 seconds.
             if (++tickCount % 10 == 0 && player.isPlaying) saveProgress()
             if (showStats && tickCount % 2 == 0) stats = readStats()
+            updateEpisodeHelpers()
             val sa = sleepAt
             if (sa > 0) {
                 val left = sa - System.currentTimeMillis()
@@ -330,6 +334,14 @@ class PlayerActivity : ComponentActivity() {
             bandwidth = bitrateEstimate
         }
 
+        override fun onVideoInputFormatChanged(
+            eventTime: AnalyticsListener.EventTime,
+            format: androidx.media3.common.Format,
+            decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?,
+        ) {
+            matchFrameRate(format.frameRate)
+        }
+
         override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
             dropped += droppedFrames
         }
@@ -340,6 +352,32 @@ class PlayerActivity : ComponentActivity() {
                 subtitles.setCues(cues)
             } else {
                 handler.postDelayed({ subtitles.setCues(cues) }, subtitleDelay)
+            }
+        }
+    }
+
+    /**
+     * Auto frame rate: switch the screen to a refresh rate that is a whole multiple of
+     * the video's frame rate (24 fps -> 24 Hz, 25 -> 50 Hz, 30 -> 60 Hz), same resolution.
+     * Only when the setting is on and the TV offers such a mode.
+     */
+    private fun matchFrameRate(fps: Float) {
+        if (!Store.autoFrameRate || Build.VERSION.SDK_INT < Build.VERSION_CODES.M || fps <= 1f) return
+        runCatching {
+            @Suppress("DEPRECATION")
+            val display = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display else windowManager.defaultDisplay) ?: return
+            val cur = display.mode
+            val best = display.supportedModes
+                .filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight }
+                .mapNotNull { m ->
+                    val ratio = m.refreshRate / fps
+                    val k = Math.round(ratio)
+                    if (k in 1..4 && abs(ratio - k) < 0.01f) m to k else null
+                }
+                .minByOrNull { it.second }?.first ?: return
+            if (best.modeId != cur.modeId && window.attributes.preferredDisplayModeId != best.modeId) {
+                window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId }
+                Toast.makeText(this, "Screen set to %.0f Hz for this video".format(best.refreshRate), Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -417,6 +455,59 @@ class PlayerActivity : ComponentActivity() {
     /** Using the live preview's player (see [LivePlayer]). */
     private var borrowed = false
 
+    // ------------------------------------------------- next episode and skip intro
+
+    private val hasNextEpisode get() = PlayerQueue.autoNext && index < PlayerQueue.channels.lastIndex
+
+    /** Seconds left on the "Up next" countdown; -1 = card hidden. */
+    private var upNextLeft by mutableIntStateOf(-1)
+    private var upNextCancelled = false
+
+    /** The "Skip intro" button is showing. */
+    private var showSkipIntro by mutableStateOf(false)
+    private var introSkipped = false
+
+    private fun updateEpisodeHelpers() {
+        if (live || PlayerQueue.catchup || !PlayerQueue.autoNext) {
+            upNextLeft = -1
+            showSkipIntro = false
+            return
+        }
+        val pos = player.currentPosition
+        val dur = player.duration
+        val intro = Store.introSkipSeconds * 1000L
+        showSkipIntro = intro > 0 && !introSkipped && pos in 3_000L until intro - 5_000L && (dur <= 0 || dur > intro * 3)
+        if (hasNextEpisode && Store.autoplayNext && !upNextCancelled && dur > 60_000) {
+            val left = ((dur - pos) / 1000).toInt()
+            if (left in 0..UP_NEXT_SECONDS) {
+                upNextLeft = left
+                if (left <= 0 && player.isPlaying) {
+                    upNextLeft = -1
+                    zap(1)
+                }
+            } else {
+                upNextLeft = -1
+            }
+        } else {
+            upNextLeft = -1
+        }
+    }
+
+    private fun skipIntro() {
+        introSkipped = true
+        showSkipIntro = false
+        val target = Store.introSkipSeconds * 1000L
+        if (player.currentPosition < target) player.seekTo(target)
+        Toast.makeText(this, "Intro skipped", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun resetEpisodeHelpers() {
+        upNextLeft = -1
+        upNextCancelled = false
+        showSkipIntro = false
+        introSkipped = false
+    }
+
     private val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING || state == Player.STATE_IDLE
@@ -432,9 +523,13 @@ class PlayerActivity : ComponentActivity() {
                     } else {
                         val d = player.duration
                         if (d > 0 && !PlayerQueue.catchup) Store.saveProgress(PlayerQueue.playlistId, channel.url, d, d)
-                        if (PlayerQueue.autoNext && index < PlayerQueue.channels.lastIndex) {
-                            status = "Next: ${PlayerQueue.channels[index + 1].name}"
-                            handler.postDelayed(nextEpisode, 3_000)
+                        if (hasNextEpisode && Store.autoplayNext && !upNextCancelled) {
+                            // The countdown already ran in the end credits, or the file ended early: go now.
+                            upNextLeft = -1
+                            zap(1)
+                            return
+                        } else if (hasNextEpisode) {
+                            status = "Next: ${PlayerQueue.channels[index + 1].name}. Press Down to play it"
                         } else {
                             status = "Finished"
                         }
@@ -485,6 +580,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun open(reuse: Boolean = false) {
+        resetEpisodeHelpers()
         handler.removeCallbacks(retry)
         handler.removeCallbacks(stallCheck)
         val ch = channel
@@ -530,15 +626,16 @@ class PlayerActivity : ComponentActivity() {
 
     private fun reconnect(why: String) {
         if (retryPending || isFinishing) return
+        val max = Store.reconnectTries
         retries++
-        if (retries > 8) {
+        if (max == 0 || (max > 0 && retries > max)) {
             status = "$why. The channel may be offline."
             return
         }
         if (!live) resumeAt = player.currentPosition
         status = "$why, reconnecting ($retries)…"
         retryPending = true
-        handler.postDelayed(retry, if (retries < 3) 1_000L else 3_000L)
+        handler.postDelayed(retry, if (retries < 3) 1_000L else if (retries < 10) 3_000L else 10_000L)
     }
 
     private fun zap(delta: Int) {
@@ -746,6 +843,26 @@ class PlayerActivity : ComponentActivity() {
             }
             return true
         }
+        // "Up next" card: OK plays it now, Back hides it. "Skip intro": OK skips.
+        if (upNextLeft >= 0 && (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE)) {
+            if (event.action == KeyEvent.ACTION_UP) {
+                upNextCancelled = true
+                upNextLeft = -1
+            }
+            return true
+        }
+        val isOk = code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER
+        if (isOk && (upNextLeft >= 0 || showSkipIntro)) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                if (upNextLeft >= 0) {
+                    upNextLeft = -1
+                    zap(1)
+                } else {
+                    skipIntro()
+                }
+            }
+            return true
+        }
         if (code !in ourKeys) return super.dispatchKeyEvent(event)
         if (event.action != KeyEvent.ACTION_DOWN) return true
         when (code) {
@@ -893,6 +1010,12 @@ class PlayerActivity : ComponentActivity() {
                     }
                 }
             }
+            if (showSkipIntro && !inPip) {
+                EpisodeChip("Skip intro  ›", "OK", Modifier.align(Alignment.BottomEnd).padding(end = 32.dp, bottom = if (overlay) 150.dp else 40.dp)) { skipIntro() }
+            }
+            if (upNextLeft >= 0 && !inPip && hasNextEpisode) {
+                UpNextCard(Modifier.align(Alignment.BottomEnd).padding(end = 32.dp, bottom = if (overlay) 150.dp else 40.dp))
+            }
             AnimatedVisibility(
                 visible = overlay && !inPip,
                 enter = fadeIn(),
@@ -914,6 +1037,49 @@ class PlayerActivity : ComponentActivity() {
                 Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { showList = false } })
                 MiniList(Modifier.align(Alignment.CenterStart))
             }
+        }
+    }
+
+    @Composable
+    private fun EpisodeChip(label: String, key: String, modifier: Modifier, onClick: () -> Unit) {
+        Row(
+            modifier
+                .clip(RoundedCornerShape(30.dp))
+                .background(Brush.horizontalGradient(listOf(Color(0xFFFFE9A8), Color(0xFFFFB300))))
+                .pointerInput(Unit) { detectTapGestures { onClick() } }
+                .padding(horizontal = 22.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(label, color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Spacer(Modifier.width(10.dp))
+            Text(key, color = Color.Black.copy(alpha = 0.6f), fontSize = 12.sp)
+        }
+    }
+
+    /** End credits: the next episode starts by itself when the countdown reaches 0. */
+    @Composable
+    private fun UpNextCard(modifier: Modifier) {
+        val next = PlayerQueue.channels.getOrNull(index + 1) ?: return
+        Column(
+            modifier.width(340.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xE6101010))
+                .border(1.dp, Brush.horizontalGradient(listOf(Color(0xFFFFE9A8), Color(0xFFFFB300))), RoundedCornerShape(16.dp))
+                .pointerInput(Unit) { detectTapGestures { upNextLeft = -1; zap(1) } }
+                .padding(18.dp),
+        ) {
+            Text("Up next in $upNextLeft s", color = VipColors.Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(4.dp))
+            Text(next.name, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(10.dp))
+            LinearProgressIndicator(
+                progress = { 1f - upNextLeft / UP_NEXT_SECONDS.toFloat() },
+                color = VipColors.Accent,
+                trackColor = Color.White.copy(alpha = 0.2f),
+                modifier = Modifier.fillMaxWidth().height(3.dp),
+            )
+            Spacer(Modifier.height(8.dp))
+            Text("OK: play now   ·   Back: keep watching", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
         }
     }
 

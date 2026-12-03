@@ -391,6 +391,45 @@ object Store {
         get() = prefs.getString("tmdb_key", "") ?: ""
         set(v) = prefs.edit().putString("tmdb_key", v.trim()).apply()
 
+    // ------------------------------------------------------------ playback
+
+    /** Play the next episode automatically, with a countdown. */
+    var autoplayNext: Boolean
+        get() = prefs.getBoolean("autoplay_next", true)
+        set(v) = prefs.edit().putBoolean("autoplay_next", v).apply()
+
+    /** "Skip intro" jumps to this many seconds into an episode; 0 = no button. */
+    var introSkipSeconds: Int
+        get() = prefs.getInt("intro_skip_s", 90)
+        set(v) = prefs.edit().putInt("intro_skip_s", v).apply()
+
+    /** "small" | "normal" | "large" | "xl": how much video is buffered ahead. */
+    var bufferSize: String
+        get() = prefs.getString("buffer_size", "normal") ?: "normal"
+        set(v) = prefs.edit().putString("buffer_size", v).apply()
+
+    /** How many times a dropped stream reconnects before giving up: 0 = off, -1 = keep trying. */
+    var reconnectTries: Int
+        get() = prefs.getInt("reconnect_tries", 8)
+        set(v) = prefs.edit().putInt("reconnect_tries", v).apply()
+
+    /** User agent sent to the streams; "" = the default. */
+    var userAgent: String
+        get() = prefs.getString("user_agent", "") ?: ""
+        set(v) = prefs.edit().putString("user_agent", v.trim()).apply()
+
+    val streamAgent: String get() = userAgent.ifBlank { USER_AGENT }
+
+    /** "auto" = hardware first, with fallback; "software" = the device's software decoders first. */
+    var decoder: String
+        get() = prefs.getString("decoder", "auto") ?: "auto"
+        set(v) = prefs.edit().putString("decoder", v).apply()
+
+    /** Switch the TV's refresh rate to match the video (24/25/30/50/60 Hz). */
+    var autoFrameRate: Boolean
+        get() = prefs.getBoolean("auto_frame_rate", false)
+        set(v) = prefs.edit().putBoolean("auto_frame_rate", v).apply()
+
     /** Colour theme name, see ui/Theme.kt. */
     var theme: String
         get() = prefs.getString("theme", "gold") ?: "gold"
