@@ -207,6 +207,7 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
     mac: d.mac,
     code: d.code,
     name: d.name,
+    phone: d.phone || '',
     notes: d.notes,
     status: d.status,
     state: deviceState(d, now),
@@ -221,15 +222,31 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
 
   admin.get('/stats', (req, res) => {
     const now = Date.now();
-    const rows = db.prepare('SELECT status, expires_at, last_seen FROM devices').all();
-    const out = { total: rows.length, active: 0, trial: 0, expiring: 0, off: 0, online24h: 0 };
+    const rows = db.prepare('SELECT status, expires_at, last_seen, created_at FROM devices').all();
+    const out = { total: rows.length, active: 0, trial: 0, expiring: 0, expired: 0, blocked: 0, pending: 0, off: 0, online24h: 0, newPerDay: [] };
     for (const r of rows) {
       const st = deviceState(r, now);
       if (st === 'active') out.active++;
       else if (st === 'trial') out.trial++;
       else out.off++;
+      if (st === 'expired') out.expired++;
+      if (st === 'blocked') out.blocked++;
+      if (st === 'inactive') out.pending++;
       if ((st === 'active' || st === 'trial') && r.expires_at && r.expires_at - now < 7 * DAY) out.expiring++;
       if (r.last_seen && now - r.last_seen < DAY) out.online24h++;
+    }
+    // New devices per day for the last 14 days, in the server's time zone (TZ, default UTC).
+    const today = new Date(now);
+    today.setHours(0, 0, 0, 0);
+    for (let i = 13; i >= 0; i--) {
+      const start = new Date(today);
+      start.setDate(start.getDate() - i);
+      const end = new Date(start);
+      end.setDate(end.getDate() + 1);
+      out.newPerDay.push({
+        day: start.toISOString().slice(0, 10),
+        count: rows.filter((r) => r.created_at >= start.getTime() && r.created_at < end.getTime()).length,
+      });
     }
     res.json(out);
   });
@@ -240,11 +257,15 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
     const filter = str(req.query.state, 20);
     const now = Date.now();
     let rows = db.prepare(`SELECT d.*, (SELECT COUNT(*) FROM playlists p WHERE p.mac = d.mac) AS playlist_count
-      FROM devices d WHERE (? = '' OR d.code = ? OR d.mac LIKE ? OR REPLACE(d.mac, ':', '') LIKE ? OR d.name LIKE ? OR d.notes LIKE ?)
+      FROM devices d WHERE (? = '' OR d.code = ? OR d.mac LIKE ? OR REPLACE(d.mac, ':', '') LIKE ? OR d.name LIKE ? OR d.notes LIKE ? OR (? <> '' AND d.phone LIKE ?))
       ORDER BY COALESCE(d.last_seen, d.created_at) DESC LIMIT 2000`)
-      .all(term, term, `%${term}%`, `%${term.replace(/[:\-\s]/g, '')}%`, `%${term}%`, `%${term}%`)
+      .all(term, term, `%${term}%`, `%${term.replace(/[:\-\s]/g, '')}%`, `%${term}%`, `%${term}%`, term.replace(/\D/g, ''), `%${term.replace(/\D/g, '')}%`)
       .map((d) => deviceOut(d, now));
-    if (filter) rows = rows.filter((d) => d.state === filter);
+    if (filter === 'expiring') {
+      rows = rows.filter((d) => (d.state === 'active' || d.state === 'trial') && d.expires && d.expires - now < 7 * DAY);
+    } else if (filter) {
+      rows = rows.filter((d) => d.state === filter);
+    }
     res.json(rows);
   });
 
@@ -280,8 +301,9 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
     const b = req.body || {};
     const status = ['trial', 'active', 'inactive', 'blocked'].includes(b.status) ? b.status : d.status;
     const expires = b.expires === undefined ? d.expires_at : b.expires === null ? null : +b.expires || null;
-    db.prepare('UPDATE devices SET name = ?, notes = ?, status = ?, expires_at = ? WHERE mac = ?')
-      .run(b.name !== undefined ? str(b.name, 100) : d.name, b.notes !== undefined ? str(b.notes, 2000) : d.notes, status, expires, d.mac);
+    const phone = b.phone !== undefined ? str(b.phone, 30).replace(/\D/g, '') : d.phone;
+    db.prepare('UPDATE devices SET name = ?, notes = ?, phone = ?, status = ?, expires_at = ? WHERE mac = ?')
+      .run(b.name !== undefined ? str(b.name, 100) : d.name, b.notes !== undefined ? str(b.notes, 2000) : d.notes, phone, status, expires, d.mac);
     res.json(deviceOut(q.device.get(d.mac)));
   });
 

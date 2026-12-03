@@ -134,3 +134,55 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 .table td.code { color: var(--gold2); font-weight: 600; font-size: 15px; letter-spacing: .08em; }
 .quick { border-color: rgba(217,180,74,.45); background: linear-gradient(180deg, rgba(217,180,74,.07), transparent 60%), var(--card); }
 .quick .qlabel { width: 84px; }
+
+/* Dashboard */
+button.stat { text-align: left; font: inherit; color: inherit; cursor: pointer; }
+button.stat:hover { border-color: rgba(217,180,74,.5); }
+.stats.six { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.bars { display: flex; align-items: flex-end; gap: 6px; height: 130px; margin-top: 12px; }
+.bar { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; min-width: 0; }
+.bar i { display: block; width: 100%; max-width: 34px; min-height: 2px; border-radius: 6px 6px 2px 2px; background: linear-gradient(180deg, var(--gold2), var(--gold)); }
+.bar .bn { font-size: 11px; color: var(--dim); height: 16px; }
+.bar .bl { font-size: 11px; color: var(--dim); height: 16px; margin-top: 4px; white-space: nowrap; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
+.chips button { padding: 6px 12px; border-radius: 99px; font-weight: 500; font-size: 13px; }
+.chips button.on { background: var(--gold); color: var(--on-gold); border-color: var(--gold); }
+.badge { margin-left: auto; background: var(--bad); color: #fff; border-radius: 99px; font-size: 11px; font-weight: 700; padding: 1px 7px; }
+button.xs, .btn.xs { padding: 4px 8px; font-size: 12px; border-radius: 8px; }
+.btn.wa, button.wa { color: #25d366; border-color: rgba(37,211,102,.4); }
+.acts { white-space: nowrap; text-align: right; }
+
+/* Waiting devices */
+.pending { border-color: rgba(217,180,74,.6); background: linear-gradient(180deg, rgba(217,180,74,.10), transparent 70%), var(--card); margin-bottom: 14px; }
+.pgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.pcard { background: var(--bg2); border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 8px; animation: pop .4s ease; }
+.pcode { font-size: 28px; font-weight: 700; color: var(--gold2); letter-spacing: .08em; }
+@keyframes pop { from { transform: scale(.96); opacity: 0; } to { transform: none; opacity: 1; } }
+
+@media (max-width: 1100px) { .stats.six { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* Phones: tables become cards, bigger touch targets */
+@media (max-width: 760px) {
+  .stats.six { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stat b { font-size: 20px; }
+  .table.cards thead { display: none; }
+  .table.cards, .table.cards tbody { display: block; }
+  .table.cards tr { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; padding: 12px 4px; border-bottom: 1px solid var(--line); }
+  .table.cards td { display: block; border: 0; padding: 0; }
+  .table.cards td[data-l]:not([data-l=""])::before { content: attr(data-l); display: block; font-size: 11px; color: var(--dim); font-weight: 400; letter-spacing: 0; }
+  .table.cards td.acts { grid-column: 1 / -1; text-align: left; margin-top: 6px; }
+  .table.cards td.acts .xs { padding: 8px 12px; font-size: 13px; }
+  .table.cards tr.click:hover td { background: none; }
+  .table.cards .empty { grid-column: 1 / -1; }
+  .bars { height: 100px; gap: 3px; }
+  .bar .bl { font-size: 9px; }
+  button, .btn { min-height: 40px; }
+  dialog { padding: 16px; }
+  .quick .qlabel { width: 100%; }
+  .head h1 { font-size: 20px; }
+}
+button.stat { display: block; width: 100%; }
+.pill, td.code { white-space: nowrap; }
+.pcode { text-decoration: none; }
+.pcard .row button { flex: 1; }
+@media (min-width: 761px) and (max-width: 1250px) { .table.cards td[data-l="MAC"], .table.cards th:nth-child(2) { display: none; } }
