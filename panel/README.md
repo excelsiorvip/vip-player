@@ -4,12 +4,17 @@ A web panel for resellers, plus the API the app talks to. It runs on your own VP
 and Caddy gets the HTTPS certificate automatically.
 
 What it does:
+- **Code activation.** A new TV shows "Activate Your Device" with a 6-digit code and a QR code that opens WhatsApp
+  to you with the code filled in. Type the code in the panel's search, press **Start trial** or **Activate**, and
+  the TV unlocks by itself within seconds with the playlist you picked.
 - **Devices.** Every app install checks in with its MAC (shown on the app's home screen) and appears here
   by itself, with model, app version, IP and last online time.
 - **Playlists.** Assign Xtream logins or M3U links to a device. They appear in the app without the customer typing anything.
 - **Subscriptions.** Trial, active, not activated or blocked, with an expiry date. Locked devices show a screen with
   their MAC and your contact, and get no playlists.
 - **Offers** on the app's Offers screen, and **messages** to every device or to one device (each pops up once).
+- **Playlists library.** Save playlists you give to many customers; the default one is pre-selected when you activate.
+- **Reminders.** During the last 3 days the TV reminds the customer once a day, with a QR code to renew on WhatsApp.
 - **App updates.** Publish a version (optionally required) that every older app offers to install.
 
 ## Install on a VPS
@@ -27,9 +32,22 @@ You need an Ubuntu 22.04/24.04 VPS (1 vCPU, 1 GB RAM is plenty) and a domain or 
    repository variable `PANEL_URL` = `https://panel.example.com`. Every APK built after that checks in with your panel.
    (On a device you can also set it in the app: **Settings → Panel server**.)
 
+## Automatic updates (one-time setup)
+
+After this, every change to `panel/` merged into `main` updates the panel on the VPS by itself, and every merge
+builds and publishes the APK (TVs then offer it through the in-app updater).
+
+1. On the VPS, as root: `cd /opt/vip-player && git pull && bash panel/setup-deploy.sh`
+   It updates the panel now and prints a private key.
+2. In GitHub: **Settings → Secrets and variables → Actions → New repository secret**, name `VPS_SSH_KEY`,
+   value = the printed key (including the `BEGIN` and `END` lines).
+
+The key can only run `panel/deploy.sh` on the server (no shell). The workflow is `.github/workflows/deploy-panel.yml`;
+if the VPS IP changes, set a repository variable `VPS_HOST`.
+
 ## Day to day
 
-- **Update the panel:** `cd /opt/vip-player/panel && git pull && docker compose up -d --build`
+- **Update the panel by hand:** `bash /opt/vip-player/panel/deploy.sh`
 - **Back up:** copy `/opt/vip-player/panel/data/` (one SQLite file holds everything).
 - **Logs:** `cd /opt/vip-player/panel && docker compose logs -f panel`
 - **Forgot the password:** `cd /opt/vip-player/panel && docker compose exec panel node -e "const D=require('better-sqlite3');new D('/data/panel.db').prepare(\"DELETE FROM settings WHERE key='_adminHash'\").run()" && docker compose restart panel`

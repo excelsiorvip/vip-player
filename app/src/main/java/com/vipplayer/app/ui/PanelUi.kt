@@ -55,66 +55,6 @@ fun subscriptionLine(s: Panel.Status): String {
     }
 }
 
-/** Full screen shown instead of the app while the panel locks this device. */
-@Composable
-fun LockScreen(s: Panel.Status) {
-    val scope = rememberCoroutineScope()
-    var checking by remember { mutableStateOf(false) }
-    var note by remember { mutableStateOf<String?>(null) }
-    val focus = remember { FocusRequester() }
-    AutoFocus(focus)
-    val (icon, title, text) = when (s.lockState) {
-        "blocked" -> Triple(Icons.Outlined.Block, "This device is blocked", "Contact your provider to use VIP Player on this device.")
-        "inactive" -> Triple(Icons.Outlined.Lock, "Activate this device", "Send the MAC below to your provider. The app opens by itself once it is activated.")
-        else -> Triple(Icons.Outlined.Timer, "Your subscription has ended", "Send the MAC below to your provider to renew. The app opens by itself once it is renewed.")
-    }
-    Box(Modifier.fillMaxSize().background(VipGradient).padding(32.dp), contentAlignment = Alignment.Center) {
-        Column(Modifier.widthIn(max = 560.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(icon, null, tint = VipColors.Accent, modifier = Modifier.size(64.dp))
-            Spacer(Modifier.height(16.dp))
-            Text(title, fontSize = 26.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(10.dp))
-            Text(text, color = VipColors.TextDim, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(24.dp))
-            Column(
-                Modifier.background(VipColors.Surface, RoundedCornerShape(14.dp)).padding(horizontal = 28.dp, vertical = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text("MAC", fontSize = 12.sp, color = VipColors.TextDim)
-                Text(Panel.mac, fontSize = 30.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, color = VipColors.Accent)
-            }
-            if (s.support.isNotBlank()) {
-                Spacer(Modifier.height(16.dp))
-                Text("Contact: ${s.support}", fontSize = 16.sp, textAlign = TextAlign.Center)
-            }
-            Spacer(Modifier.height(24.dp))
-            FocusBox(
-                onClick = {
-                    if (checking) return@FocusBox
-                    checking = true
-                    note = null
-                    scope.launch {
-                        val ok = Panel.sync()
-                        checking = false
-                        note = when {
-                            !ok -> "Could not reach the server. Check the internet connection."
-                            Panel.status?.isLocked == true -> "Still not active. Try again after your provider confirms."
-                            else -> null
-                        }
-                    }
-                },
-                focusRequester = focus,
-                background = VipColors.SurfaceHigh,
-                padding = PaddingValues(horizontal = 28.dp, vertical = 14.dp),
-            ) { Text(if (checking) "Checking…" else "Check again", fontWeight = FontWeight.Bold) }
-            note?.let {
-                Spacer(Modifier.height(12.dp))
-                Text(it, color = VipColors.TextDim, textAlign = TextAlign.Center)
-            }
-        }
-    }
-}
-
 /** Messages from the panel, each shown once. */
 @Composable
 fun PanelMessages() {

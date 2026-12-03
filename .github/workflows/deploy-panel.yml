@@ -1,0 +1,53 @@
+name: Deploy panel
+
+# After every change to panel/ on main, updates the panel on the VPS over SSH.
+# One-time setup: run panel/setup-deploy.sh on the VPS and save the key it prints
+# as the repository secret VPS_SSH_KEY. The key can only run panel/deploy.sh.
+on:
+  push:
+    branches: [main]
+    paths: ['panel/**']
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-panel
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      VPS_HOST: ${{ vars.VPS_HOST || '85.120.81.164' }}
+      VPS_USER: ${{ vars.VPS_USER || 'root' }}
+      SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+    steps:
+      - name: Check the deploy key is set
+        id: key
+        run: |
+          if [ -z "$SSH_KEY" ]; then
+            echo "::warning::VPS_SSH_KEY is not set, so the panel was not updated. Run panel/setup-deploy.sh on the VPS once (see panel/README.md)."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Update the panel on the VPS
+        if: steps.key.outputs.ok == 'true'
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          ssh-keyscan -T 15 -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          # The key is limited to panel/deploy.sh on the server, so no command is sent.
+          ssh -T -i ~/.ssh/deploy -o BatchMode=yes -o ConnectTimeout=20 "$VPS_USER@$VPS_HOST"
+
+      - name: Check the panel answers
+        if: steps.key.outputs.ok == 'true' && vars.PANEL_URL != ''
+        env:
+          PANEL_URL: ${{ vars.PANEL_URL }}
+        run: |
+          for i in 1 2 3 4 5 6; do
+            if curl -fsS -m 10 "$PANEL_URL/health"; then exit 0; fi
+            sleep 10
+          done
+          echo "::error::The panel did not answer at $PANEL_URL/health after the update."
+          exit 1

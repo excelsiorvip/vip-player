@@ -36,8 +36,12 @@ test('normMac', () => {
 test('device check-in, trial, playlists, lock, update', async () => {
   const { server, call } = await start();
   try {
-    // A new device registers itself on a trial.
-    let r = await call('/api/v1/hello', 'POST', hello('4A:7F:21:9C:0B:E3'));
+    // Trial mode: a new device registers itself on a trial.
+    let r = await call('/admin/api/login', 'POST', { password: 'secret-pass' });
+    await call('/admin/api/settings', 'PUT', { newDevices: 'trial' });
+    await call('/admin/api/logout', 'POST');
+    r = await call('/api/v1/hello', 'POST', hello('4A:7F:21:9C:0B:E3'));
+    assert.match(r.body.code, /^\d{6}$/);
     assert.equal(r.status, 200);
     assert.equal(r.body.state, 'trial');
     assert.equal(r.body.locked, false);
@@ -113,6 +117,51 @@ test('device check-in, trial, playlists, lock, update', async () => {
     assert.equal(r.status, 401);
     r = await call('/admin/api/login', 'POST', { password: 'new-password-1' });
     assert.equal(r.status, 200);
+  } finally {
+    server.close();
+  }
+});
+
+test('activation code flow', async () => {
+  const { server, call } = await start();
+  try {
+    // Default: new devices wait for activation and get a code.
+    let r = await call('/api/v1/hello', 'POST', hello('0A:00:00:00:00:01'));
+    assert.equal(r.body.state, 'inactive');
+    assert.equal(r.body.locked, true);
+    const code = r.body.code;
+    assert.match(code, /^\d{6}$/);
+
+    await call('/admin/api/login', 'POST', { password: 'secret-pass' });
+    await call('/admin/api/settings', 'PUT', { whatsapp: '+44 7700 900123', defaultTrialDays: 7 });
+    let s = await call('/admin/api/settings');
+    assert.equal(s.body.whatsapp, '447700900123');
+    assert.equal(s.body.defaultTrialDays, 7);
+
+    // Search by code, with or without a space.
+    r = await call('/admin/api/devices?q=' + encodeURIComponent(code.slice(0, 3) + ' ' + code.slice(3)));
+    assert.equal(r.body.length, 1);
+    assert.equal(r.body[0].mac, '0A:00:00:00:00:01');
+
+    const t = await call('/admin/api/templates', 'POST', { type: 'M3U', name: 'VIP', url: 'http://x.tv/get.php?u=1' });
+    assert.ok(t.body.id);
+
+    // Trial with the library playlist.
+    r = await call('/admin/api/devices/0A:00:00:00:00:01/activate', 'POST', { kind: 'trial', days: 3, templateId: t.body.id });
+    assert.equal(r.body.state, 'trial');
+    r = await call('/api/v1/hello', 'POST', hello('0A:00:00:00:00:01'));
+    assert.equal(r.body.locked, false);
+    assert.equal(r.body.whatsapp, '447700900123');
+    assert.equal(r.body.playlists.length, 1);
+
+    // Activate for 12 months, then renew 1 month: adds to the end date, no duplicate playlist.
+    r = await call('/admin/api/devices/0A:00:00:00:00:01/activate', 'POST', { kind: 'active', months: 12, templateId: t.body.id });
+    const e1 = r.body.expires;
+    assert.ok(e1 > Date.now() + 360 * 86400000);
+    r = await call('/admin/api/devices/0A:00:00:00:00:01/activate', 'POST', { kind: 'active', months: 1 });
+    assert.ok(r.body.expires > e1 + 27 * 86400000);
+    r = await call('/admin/api/devices/0A:00:00:00:00:01');
+    assert.equal(r.body.playlists.length, 1);
   } finally {
     server.close();
   }
