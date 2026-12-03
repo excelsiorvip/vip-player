@@ -185,13 +185,30 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
     }
     failures.delete(ip);
     setCookie(req, res, makeToken(), 30 * 86400);
+    logStmt.run(Date.now(), 'admin', 'Signed in', null, ip);
     res.json({ ok: true });
   });
   admin.post('/logout', (req, res) => {
     setCookie(req, res, '', 0);
     res.json({ ok: true });
   });
-  admin.use((req, res, next) => (validToken(cookie(req)) ? next() : res.status(401).json({ error: 'Sign in again.' })));
+  admin.use((req, res, next) => {
+    if (!validToken(cookie(req))) return res.status(401).json({ error: 'Sign in again.' });
+    req.actor = 'admin';
+    next();
+  });
+
+  // ---- activity log ----
+  const logStmt = db.prepare('INSERT INTO activity (at, actor, action, mac, detail) VALUES (?, ?, ?, ?, ?)');
+  const log = (req, action, mac = null, detail = '') => logStmt.run(Date.now(), req.actor || 'admin', action, mac, String(detail).slice(0, 500));
+  admin.get('/activity', (req, res) => {
+    const mac = req.query.mac ? normMac(req.query.mac) : null;
+    const limit = Math.max(1, Math.min(1000, +req.query.limit || 300));
+    const rows = mac
+      ? db.prepare('SELECT a.*, d.code FROM activity a LEFT JOIN devices d ON d.mac = a.mac WHERE a.mac = ? ORDER BY a.id DESC LIMIT ?').all(mac, limit)
+      : db.prepare('SELECT a.*, d.code FROM activity a LEFT JOIN devices d ON d.mac = a.mac ORDER BY a.id DESC LIMIT ?').all(limit);
+    res.json(rows);
+  });
 
   admin.get('/me', (req, res) => res.json({ ok: true }));
   admin.post('/password', (req, res) => {
@@ -199,15 +216,24 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
     if (pw.length < 8) return res.status(400).json({ error: 'Use at least 8 characters.' });
     setSettings(db, { _adminHash: hashPassword(pw) });
     setCookie(req, res, makeToken(), 30 * 86400);
+    log(req, 'Changed the admin password');
     res.json({ ok: true });
   });
 
   // ---- stats and devices ----
-  const deviceOut = (d, now = Date.now()) => ({
+  const customerStmt = db.prepare('SELECT id, name, phone FROM customers WHERE id = ?');
+  const deviceOut = (d, now = Date.now()) => {
+    const c = d.customer_id ? customerStmt.get(d.customer_id) : null;
+    return deviceFields(d, c, now);
+  };
+  const deviceFields = (d, c, now) => ({
     mac: d.mac,
     code: d.code,
     name: d.name,
-    phone: d.phone || '',
+    customer: c ? { id: c.id, name: c.name, phone: c.phone } : null,
+    // What to call the customer and where to reach them.
+    customerName: c?.name || d.name,
+    phone: c?.phone || d.phone || '',
     notes: d.notes,
     status: d.status,
     state: deviceState(d, now),
@@ -256,10 +282,16 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
     if (/^\d{3}\s?\d{3}$/.test(term)) term = term.replace(/\s/g, '');
     const filter = str(req.query.state, 20);
     const now = Date.now();
+    const digits = term.replace(/\D/g, '');
+    const customerId = +req.query.customer || 0;
     let rows = db.prepare(`SELECT d.*, (SELECT COUNT(*) FROM playlists p WHERE p.mac = d.mac) AS playlist_count
-      FROM devices d WHERE (? = '' OR d.code = ? OR d.mac LIKE ? OR REPLACE(d.mac, ':', '') LIKE ? OR d.name LIKE ? OR d.notes LIKE ? OR (? <> '' AND d.phone LIKE ?))
-      ORDER BY COALESCE(d.last_seen, d.created_at) DESC LIMIT 2000`)
-      .all(term, term, `%${term}%`, `%${term.replace(/[:\-\s]/g, '')}%`, `%${term}%`, `%${term}%`, term.replace(/\D/g, ''), `%${term.replace(/\D/g, '')}%`)
+      FROM devices d LEFT JOIN customers c ON c.id = d.customer_id
+      WHERE (? = '' OR d.code = ? OR d.mac LIKE ? OR REPLACE(d.mac, ':', '') LIKE ? OR d.name LIKE ? OR d.notes LIKE ?
+             OR c.name LIKE ? OR (length(?) >= 3 AND (d.phone LIKE ? OR c.phone LIKE ?)))
+        AND (? = 0 OR d.customer_id = ?)
+      ORDER BY COALESCE(d.last_seen, d.created_at) DESC LIMIT 5000`)
+      .all(term, term, `%${term}%`, `%${term.replace(/[:\-\s]/g, '')}%`, `%${term}%`, `%${term}%`,
+        `%${term}%`, digits, `%${digits}%`, `%${digits}%`, customerId, customerId)
       .map((d) => deviceOut(d, now));
     if (filter === 'expiring') {
       rows = rows.filter((d) => (d.state === 'active' || d.state === 'trial') && d.expires && d.expires - now < 7 * DAY);
@@ -276,6 +308,7 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
     const now = Date.now();
     db.prepare('INSERT INTO devices (mac, code, name, status, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)')
       .run(mac, newCode(db), str(req.body.name, 100), 'active', req.body.expires ?? null, now);
+    log(req, 'Added device', mac);
     res.json(deviceOut(q.device.get(mac)));
   });
 
@@ -292,6 +325,7 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
       ...deviceOut(d),
       playlists: q.playlists.all(d.mac),
       messages: db.prepare('SELECT id, title, body, created_at AS created, expires_at AS expires FROM messages WHERE mac = ? ORDER BY id DESC').all(d.mac),
+      activity: db.prepare('SELECT at, actor, action, detail FROM activity WHERE mac = ? ORDER BY id DESC LIMIT 30').all(d.mac),
     });
   });
 
@@ -302,8 +336,18 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
     const status = ['trial', 'active', 'inactive', 'blocked'].includes(b.status) ? b.status : d.status;
     const expires = b.expires === undefined ? d.expires_at : b.expires === null ? null : +b.expires || null;
     const phone = b.phone !== undefined ? str(b.phone, 30).replace(/\D/g, '') : d.phone;
-    db.prepare('UPDATE devices SET name = ?, notes = ?, phone = ?, status = ?, expires_at = ? WHERE mac = ?')
-      .run(b.name !== undefined ? str(b.name, 100) : d.name, b.notes !== undefined ? str(b.notes, 2000) : d.notes, phone, status, expires, d.mac);
+    let customerId = d.customer_id;
+    if (b.customerId !== undefined) {
+      customerId = b.customerId ? +b.customerId : null;
+      if (customerId && !customerStmt.get(customerId)) return res.status(404).json({ error: 'No such customer.' });
+    }
+    db.prepare('UPDATE devices SET name = ?, notes = ?, phone = ?, status = ?, expires_at = ?, customer_id = ? WHERE mac = ?')
+      .run(b.name !== undefined ? str(b.name, 100) : d.name, b.notes !== undefined ? str(b.notes, 2000) : d.notes, phone, status, expires, customerId, d.mac);
+    const changes = [];
+    if (status !== d.status) changes.push(`status ${d.status} → ${status}`);
+    if (expires !== d.expires_at) changes.push(`expiry → ${expires ? new Date(expires).toISOString().slice(0, 10) : 'never'}`);
+    if (customerId !== d.customer_id) changes.push(customerId ? `customer → ${customerStmt.get(customerId).name || '#' + customerId}` : 'customer removed');
+    log(req, 'Edited device', d.mac, changes.join(', '));
     res.json(deviceOut(q.device.get(d.mac)));
   });
 
@@ -311,37 +355,39 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
     const d = findDevice(req, res);
     if (!d) return;
     db.prepare('DELETE FROM devices WHERE mac = ?').run(d.mac);
+    log(req, 'Deleted device', d.mac, `code ${d.code}`);
     res.json({ ok: true });
   });
 
   // ---- one-click activation ----
   // { kind: 'trial', days } or { kind: 'active', months }, plus an optional library playlist.
-  admin.post('/devices/:mac/activate', (req, res) => {
-    const d = findDevice(req, res);
-    if (!d) return;
-    const b = req.body || {};
+  /** Trial ({ kind: 'trial', days }) or activation/renewal ({ kind: 'active', months }), plus an optional library playlist. */
+  function activate(req, d, b) {
     const now = Date.now();
     let status;
     let expires;
+    let what;
     if (b.kind === 'trial') {
       const days = Math.max(1, Math.min(90, Math.floor(+b.days) || 3));
       status = 'trial';
       expires = now + days * DAY;
+      what = `Trial ${days} ${days === 1 ? 'day' : 'days'}`;
     } else if (b.kind === 'active') {
       const months = Math.max(1, Math.min(60, Math.floor(+b.months) || 12));
       // Renewing an active device adds to its current end date.
-      const base = d.status === 'active' && d.expires_at && d.expires_at > now ? d.expires_at : now;
-      const e = new Date(base);
+      const renew = d.status === 'active' && d.expires_at && d.expires_at > now;
+      const e = new Date(renew ? d.expires_at : now);
       e.setMonth(e.getMonth() + months);
       status = 'active';
       expires = e.getTime();
+      what = `${renew ? 'Renewed' : 'Activated'} ${months} ${months === 1 ? 'month' : 'months'}`;
     } else {
-      return res.status(400).json({ error: 'Choose a trial or an activation.' });
+      throw Object.assign(new Error('Choose a trial or an activation.'), { status: 400 });
     }
     let template = null;
     if (b.templateId) {
       template = db.prepare('SELECT * FROM templates WHERE id = ?').get(+b.templateId);
-      if (!template) return res.status(404).json({ error: 'That playlist is no longer in the library.' });
+      if (!template) throw Object.assign(new Error('That playlist is no longer in the library.'), { status: 404 });
     }
     db.transaction(() => {
       db.prepare('UPDATE devices SET status = ?, expires_at = ? WHERE mac = ?').run(status, expires, d.mac);
@@ -351,7 +397,133 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
           .run(d.mac, template.name, template.type, template.url, template.server, template.username, template.password, now, template.id);
       }
     })();
-    res.json(deviceOut(q.device.get(d.mac)));
+    log(req, what, d.mac, `until ${new Date(expires).toISOString().slice(0, 10)}${template ? `, playlist ${template.name}` : ''}`);
+    return deviceOut(q.device.get(d.mac));
+  }
+
+  admin.post('/devices/:mac/activate', (req, res) => {
+    const d = findDevice(req, res);
+    if (!d) return;
+    try {
+      res.json(activate(req, d, req.body || {}));
+    } catch (e) {
+      res.status(e.status || 400).json({ error: e.message });
+    }
+  });
+
+  // ---- bulk actions: { macs: [...], action: extend|trial|block|unblock|delete, months, days } ----
+  admin.post('/devices/bulk', (req, res) => {
+    const b = req.body || {};
+    const macs = [...new Set((Array.isArray(b.macs) ? b.macs : []).map(normMac).filter(Boolean))].slice(0, 1000);
+    if (!macs.length) return res.status(400).json({ error: 'Select at least one device.' });
+    const devices = macs.map((m) => q.device.get(m)).filter(Boolean);
+    let done = 0;
+    try {
+      db.transaction(() => {
+        for (const d of devices) {
+          if (b.action === 'extend') activate(req, d, { kind: 'active', months: b.months, templateId: b.templateId });
+          else if (b.action === 'trial') activate(req, d, { kind: 'trial', days: b.days, templateId: b.templateId });
+          else if (b.action === 'block') {
+            db.prepare("UPDATE devices SET status = 'blocked' WHERE mac = ?").run(d.mac);
+            log(req, 'Blocked', d.mac, 'bulk');
+          } else if (b.action === 'unblock') {
+            // Back to active if it still has time, otherwise it shows the activation screen.
+            const st = d.expires_at && d.expires_at > Date.now() ? 'active' : 'inactive';
+            db.prepare('UPDATE devices SET status = ? WHERE mac = ?').run(st, d.mac);
+            log(req, 'Unblocked', d.mac, 'bulk');
+          } else if (b.action === 'delete') {
+            db.prepare('DELETE FROM devices WHERE mac = ?').run(d.mac);
+            log(req, 'Deleted device', d.mac, `code ${d.code}, bulk`);
+          } else {
+            throw Object.assign(new Error('Unknown action.'), { status: 400 });
+          }
+          done++;
+        }
+      })();
+    } catch (e) {
+      return res.status(e.status || 400).json({ error: e.message });
+    }
+    res.json({ ok: true, done });
+  });
+
+  // ---- move a customer to a new device: everything goes to the new one, the old one is reset ----
+  admin.post('/devices/:mac/move', (req, res) => {
+    const from = findDevice(req, res);
+    if (!from) return;
+    const t = str(req.body?.to, 40);
+    const code = t.replace(/\s/g, '');
+    const to = /^\d{6}$/.test(code) ? db.prepare('SELECT * FROM devices WHERE code = ?').get(code) : q.device.get(normMac(t) || '');
+    if (!to) return res.status(404).json({ error: 'No device with that code or MAC. Open the app on the new device first.' });
+    if (to.mac === from.mac) return res.status(400).json({ error: 'That is the same device.' });
+    db.transaction(() => {
+      db.prepare('UPDATE devices SET status = ?, expires_at = ?, name = ?, notes = ?, phone = ?, customer_id = ? WHERE mac = ?')
+        .run(from.status, from.expires_at, from.name, from.notes, from.phone, from.customer_id, to.mac);
+      db.prepare('UPDATE playlists SET mac = ? WHERE mac = ?').run(to.mac, from.mac);
+      db.prepare('UPDATE messages SET mac = ? WHERE mac = ?').run(to.mac, from.mac);
+      db.prepare("UPDATE devices SET status = 'inactive', expires_at = NULL, name = '', notes = '', phone = '', customer_id = NULL WHERE mac = ?").run(from.mac);
+    })();
+    log(req, 'Moved to another device', from.mac, `to ${to.code} (${to.mac})`);
+    log(req, 'Moved from another device', to.mac, `from ${from.code} (${from.mac})`);
+    res.json(deviceOut(q.device.get(to.mac)));
+  });
+
+  // ---- customers ----
+  const customerOut = (c, now = Date.now()) => {
+    const devs = db.prepare('SELECT * FROM devices WHERE customer_id = ? ORDER BY created_at').all(c.id).map((d) => deviceFields(d, c, now));
+    const live = devs.filter((d) => d.state === 'active' || d.state === 'trial');
+    return {
+      id: c.id,
+      name: c.name,
+      phone: c.phone,
+      notes: c.notes,
+      created: c.created_at,
+      devices: devs,
+      nextExpiry: live.map((d) => d.expires).filter(Boolean).sort((a, b) => a - b)[0] || null,
+    };
+  };
+  const customerFrom = (b) => ({ name: str(b.name, 100), phone: str(b.phone, 30).replace(/\D/g, ''), notes: str(b.notes, 2000) });
+  admin.get('/customers', (req, res) => {
+    const term = str(req.query.q, 100);
+    const digits = term.replace(/\D/g, '');
+    const now = Date.now();
+    const rows = db.prepare(`SELECT * FROM customers WHERE (? = '' OR name LIKE ? OR notes LIKE ? OR (length(?) >= 3 AND phone LIKE ?))
+      ORDER BY name COLLATE NOCASE LIMIT 5000`).all(term, `%${term}%`, `%${term}%`, digits, `%${digits}%`);
+    res.json(rows.map((c) => customerOut(c, now)));
+  });
+  admin.get('/customers/:id', (req, res) => {
+    const c = db.prepare('SELECT * FROM customers WHERE id = ?').get(+req.params.id);
+    if (!c) return res.status(404).json({ error: 'No such customer.' });
+    res.json(customerOut(c));
+  });
+  admin.post('/customers', (req, res) => {
+    const v = customerFrom(req.body || {});
+    if (!v.name && !v.phone) return res.status(400).json({ error: 'Give the customer a name or a phone number.' });
+    const id = Number(db.prepare('INSERT INTO customers (name, phone, notes, created_at) VALUES (?, ?, ?, ?)').run(v.name, v.phone, v.notes, Date.now()).lastInsertRowid);
+    const mac = req.body?.mac ? normMac(req.body.mac) : null;
+    if (mac && q.device.get(mac)) {
+      db.prepare('UPDATE devices SET customer_id = ? WHERE mac = ?').run(id, mac);
+      log(req, 'Added customer', mac, v.name || v.phone);
+    } else {
+      log(req, 'Added customer', null, v.name || v.phone);
+    }
+    res.json(customerOut(db.prepare('SELECT * FROM customers WHERE id = ?').get(id)));
+  });
+  admin.patch('/customers/:id', (req, res) => {
+    const c = db.prepare('SELECT * FROM customers WHERE id = ?').get(+req.params.id);
+    if (!c) return res.status(404).json({ error: 'No such customer.' });
+    const b = req.body || {};
+    const v = customerFrom({ name: b.name ?? c.name, phone: b.phone ?? c.phone, notes: b.notes ?? c.notes });
+    db.prepare('UPDATE customers SET name = ?, phone = ?, notes = ? WHERE id = ?').run(v.name, v.phone, v.notes, c.id);
+    log(req, 'Edited customer', null, v.name || v.phone);
+    res.json(customerOut(db.prepare('SELECT * FROM customers WHERE id = ?').get(c.id)));
+  });
+  admin.delete('/customers/:id', (req, res) => {
+    const c = db.prepare('SELECT * FROM customers WHERE id = ?').get(+req.params.id);
+    if (!c) return res.status(404).json({ error: 'No such customer.' });
+    db.prepare('UPDATE devices SET customer_id = NULL WHERE customer_id = ?').run(c.id);
+    db.prepare('DELETE FROM customers WHERE id = ?').run(c.id);
+    log(req, 'Deleted customer', null, c.name || c.phone);
+    res.json({ ok: true });
   });
 
   // ---- playlist library (reusable playlists for one-click activation) ----
@@ -362,6 +534,7 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
       const v = playlistFrom(req.body || {});
       const r = db.prepare('INSERT INTO templates (name, type, url, server, username, password, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
         .run(v.name, v.type, v.url, v.server, v.username, v.password, Date.now());
+      log(req, 'Saved playlist to library', null, v.name);
       res.json({ id: Number(r.lastInsertRowid) });
     } catch (e) {
       res.status(400).json({ error: e.message });
@@ -372,6 +545,7 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
       const v = playlistFrom(req.body || {});
       db.prepare('UPDATE templates SET name = ?, type = ?, url = ?, server = ?, username = ?, password = ? WHERE id = ?')
         .run(v.name, v.type, v.url, v.server, v.username, v.password, +req.params.id);
+      log(req, 'Edited library playlist', null, v.name);
       res.json({ ok: true });
     } catch (e) {
       res.status(400).json({ error: e.message });
@@ -380,6 +554,7 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
   admin.delete('/templates/:id', (req, res) => {
     db.prepare('DELETE FROM templates WHERE id = ?').run(+req.params.id);
     if (getSettings(db).defaultTemplate === +req.params.id) setSettings(db, { defaultTemplate: null });
+    log(req, 'Deleted library playlist');
     res.json({ ok: true });
   });
 
@@ -406,6 +581,7 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
       const v = playlistFrom(req.body || {});
       db.prepare('INSERT INTO playlists (mac, name, type, url, server, username, password, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
         .run(d.mac, v.name, v.type, v.url, v.server, v.username, v.password, Date.now());
+      log(req, 'Added playlist', d.mac, v.name);
       res.json({ ok: true });
     } catch (e) {
       res.status(400).json({ error: e.message });
@@ -415,9 +591,11 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
   admin.put('/playlists/:id', (req, res) => {
     try {
       const v = playlistFrom(req.body || {});
-      const r = db.prepare('UPDATE playlists SET name = ?, type = ?, url = ?, server = ?, username = ?, password = ?, updated_at = ? WHERE id = ?')
+      const row = db.prepare('SELECT mac FROM playlists WHERE id = ?').get(+req.params.id);
+      if (!row) return res.status(404).json({ error: 'No such playlist.' });
+      db.prepare('UPDATE playlists SET name = ?, type = ?, url = ?, server = ?, username = ?, password = ?, updated_at = ? WHERE id = ?')
         .run(v.name, v.type, v.url, v.server, v.username, v.password, Date.now(), +req.params.id);
-      if (!r.changes) return res.status(404).json({ error: 'No such playlist.' });
+      log(req, 'Changed playlist', row.mac, v.name);
       res.json({ ok: true });
     } catch (e) {
       res.status(400).json({ error: e.message });
@@ -425,7 +603,9 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
   });
 
   admin.delete('/playlists/:id', (req, res) => {
+    const row = db.prepare('SELECT mac, name FROM playlists WHERE id = ?').get(+req.params.id);
     db.prepare('DELETE FROM playlists WHERE id = ?').run(+req.params.id);
+    if (row) log(req, 'Removed playlist', row.mac, row.name);
     res.json({ ok: true });
   });
 
@@ -444,10 +624,13 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
     }
     db.prepare('INSERT INTO messages (mac, title, body, created_at, expires_at) VALUES (?, ?, ?, ?, ?)')
       .run(mac, title, str(b.body, 1000), Date.now(), +b.expires || null);
+    log(req, mac ? 'Sent message' : 'Sent message to every device', mac, title);
     res.json({ ok: true });
   });
   admin.delete('/messages/:id', (req, res) => {
+    const m = db.prepare('SELECT mac, title FROM messages WHERE id = ?').get(+req.params.id);
     db.prepare('DELETE FROM messages WHERE id = ?').run(+req.params.id);
+    if (m) log(req, 'Deleted message', m.mac, m.title);
     res.json({ ok: true });
   });
 
@@ -466,6 +649,7 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
       const v = offerFrom(req.body || {});
       db.prepare('INSERT INTO offers (title, body, image, link, active, created_at) VALUES (?, ?, ?, ?, ?, ?)')
         .run(v.title, v.body, v.image, v.link, v.active, Date.now());
+      log(req, 'Added offer', null, v.title);
       res.json({ ok: true });
     } catch (e) {
       res.status(400).json({ error: e.message });
@@ -476,6 +660,7 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
       const v = offerFrom(req.body || {});
       db.prepare('UPDATE offers SET title = ?, body = ?, image = ?, link = ?, active = ? WHERE id = ?')
         .run(v.title, v.body, v.image, v.link, v.active, +req.params.id);
+      log(req, 'Edited offer', null, v.title);
       res.json({ ok: true });
     } catch (e) {
       res.status(400).json({ error: e.message });
@@ -483,6 +668,7 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
   });
   admin.delete('/offers/:id', (req, res) => {
     db.prepare('DELETE FROM offers WHERE id = ?').run(+req.params.id);
+    log(req, 'Deleted offer');
     res.json({ ok: true });
   });
 
@@ -509,6 +695,7 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
       }
     }
     setSettings(db, v);
+    log(req, v.update !== undefined ? (v.update ? `Published app update ${v.update.versionName}` : 'Stopped the app update') : 'Changed settings', null, Object.keys(v).filter((k) => k !== 'update').join(', '));
     res.json(publicSettings());
   });
 

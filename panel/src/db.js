@@ -81,7 +81,49 @@ const MIGRATIONS = [
   `
   ALTER TABLE devices ADD COLUMN phone TEXT NOT NULL DEFAULT '';
   `,
+  // 4: customers (one customer, several devices) and the activity log.
+  `
+  CREATE TABLE customers (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT NOT NULL DEFAULT '',
+    phone       TEXT NOT NULL DEFAULT '',
+    notes       TEXT NOT NULL DEFAULT '',
+    created_at  INTEGER NOT NULL
+  );
+  ALTER TABLE devices ADD COLUMN customer_id INTEGER REFERENCES customers(id) ON DELETE SET NULL;
+  CREATE INDEX devices_customer ON devices(customer_id);
+
+  CREATE TABLE activity (
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    at      INTEGER NOT NULL,
+    actor   TEXT NOT NULL,
+    action  TEXT NOT NULL,
+    mac     TEXT,
+    detail  TEXT NOT NULL DEFAULT ''
+  );
+  CREATE INDEX activity_at ON activity(at);
+  CREATE INDEX activity_mac ON activity(mac);
+  `,
 ];
+
+// Data moves that go with a schema version.
+const DATA_MIGRATIONS = {
+  // Devices with a phone or a customer name become customers (same phone = same customer).
+  4: (db) => {
+    const now = Date.now();
+    const byPhone = new Map();
+    const add = db.prepare('INSERT INTO customers (name, phone, created_at) VALUES (?, ?, ?)');
+    const link = db.prepare('UPDATE devices SET customer_id = ? WHERE mac = ?');
+    for (const d of db.prepare("SELECT mac, name, phone FROM devices WHERE phone <> '' OR name <> '' ORDER BY created_at").all()) {
+      let id = d.phone ? byPhone.get(d.phone) : undefined;
+      if (id === undefined) {
+        id = Number(add.run(d.name, d.phone, now).lastInsertRowid);
+        if (d.phone) byPhone.set(d.phone, id);
+      }
+      link.run(id, d.mac);
+    }
+  },
+};
 
 export function openDb(dataDir) {
   fs.mkdirSync(dataDir, { recursive: true });
@@ -93,6 +135,7 @@ export function openDb(dataDir) {
   for (let i = version; i < MIGRATIONS.length; i++) {
     db.transaction(() => {
       db.exec(MIGRATIONS[i]);
+      DATA_MIGRATIONS[i + 1]?.(db);
       db.pragma(`user_version = ${i + 1}`);
     })();
   }

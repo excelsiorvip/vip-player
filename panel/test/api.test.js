@@ -183,3 +183,56 @@ test('activation code flow', async () => {
     server.close();
   }
 });
+
+test('customers, bulk actions, moving a device, activity log', async () => {
+  const { server, call } = await start();
+  try {
+    for (const m of ['0B:00:00:00:00:01', '0B:00:00:00:00:02', '0B:00:00:00:00:03']) await call('/api/v1/hello', 'POST', hello(m));
+    await call('/admin/api/login', 'POST', { password: 'secret-pass' });
+
+    // One customer with two devices; search finds both by the customer's phone.
+    let c = await call('/admin/api/customers', 'POST', { name: 'Ali', phone: '+212 600 123456', mac: '0B:00:00:00:00:01' });
+    assert.equal(c.body.devices.length, 1);
+    await call('/admin/api/devices/0B:00:00:00:00:02', 'PATCH', { customerId: c.body.id });
+    c = await call(`/admin/api/customers/${c.body.id}`);
+    assert.equal(c.body.devices.length, 2);
+    let r = await call('/admin/api/devices?q=600123');
+    assert.equal(r.body.length, 2);
+    assert.equal(r.body[0].customerName, 'Ali');
+    assert.equal(r.body[0].phone, '212600123456');
+
+    // Bulk: activate two for 3 months, then block one.
+    r = await call('/admin/api/devices/bulk', 'POST', { macs: ['0B:00:00:00:00:01', '0B:00:00:00:00:02'], action: 'extend', months: 3 });
+    assert.equal(r.body.done, 2);
+    r = await call('/admin/api/devices?state=active');
+    assert.equal(r.body.length, 2);
+    await call('/admin/api/devices/bulk', 'POST', { macs: ['0B:00:00:00:00:02'], action: 'block' });
+    r = await call('/admin/api/devices/0B:00:00:00:00:02');
+    assert.equal(r.body.state, 'blocked');
+
+    // Move device 1 (active, with a playlist) to device 3 by its code.
+    await call('/admin/api/devices/0B:00:00:00:00:01/playlists', 'POST', { type: 'M3U', name: 'VIP', url: 'http://x.tv/a.m3u' });
+    const code3 = (await call('/admin/api/devices/0B:00:00:00:00:03')).body.code;
+    r = await call('/admin/api/devices/0B:00:00:00:00:01/move', 'POST', { to: code3 });
+    assert.equal(r.body.mac, '0B:00:00:00:00:03');
+    assert.equal(r.body.state, 'active');
+    assert.equal(r.body.customer.name, 'Ali');
+    r = await call('/admin/api/devices/0B:00:00:00:00:03');
+    assert.equal(r.body.playlists.length, 1);
+    r = await call('/admin/api/devices/0B:00:00:00:00:01');
+    assert.equal(r.body.state, 'inactive');
+    assert.equal(r.body.playlists.length, 0);
+
+    // The activity log has the story, newest first.
+    r = await call('/admin/api/activity');
+    const actions = r.body.map((a) => a.action);
+    assert.ok(actions.includes('Moved to another device'));
+    assert.ok(actions.includes('Blocked'));
+    assert.ok(actions.includes('Activated 3 months'));
+    assert.ok(actions.includes('Signed in'));
+    r = await call('/admin/api/activity?mac=0B:00:00:00:00:03');
+    assert.equal(r.body[0].action, 'Moved from another device');
+  } finally {
+    server.close();
+  }
+});

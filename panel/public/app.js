@@ -148,10 +148,12 @@ function shell(active, body) {
       <div class="brand"><div class="logo">VIP</div><b>VIP Panel</b></div>
       <nav class="nav">
         ${link('devices', 'Devices <span class="badge" id="waitbadge" hidden></span>')}
+        ${link('customers', 'Customers')}
         ${link('library', 'Playlists')}
         ${link('offers', 'Offers')}
         ${link('messages', 'Messages')}
         ${link('update', 'App update')}
+        ${link('activity', 'Activity')}
         ${link('settings', 'Settings')}
       </nav>
       <div class="spacer"></div>
@@ -176,6 +178,9 @@ async function route() {
       case 'device': return await pageDevice(decodeURIComponent(arg || ''));
       case 'offers': return await pageOffers();
       case 'library': return await pageLibrary();
+      case 'customers': return await pageCustomers();
+      case 'customer': return await pageCustomer(+arg);
+      case 'activity': return await pageActivity();
       case 'messages': return await pageMessages();
       case 'update': return await pageUpdate();
       case 'settings': return await pageSettings();
@@ -316,12 +321,52 @@ async function pageDevices() {
     <div class="card">
       <input id="q" placeholder="Code, MAC, customer name, phone or note" value="${esc(q)}" autocomplete="off" style="margin-bottom:10px">
       <div class="chips" id="chips">${DEV_FILTERS.map(([k, v]) => `<button data-f="${k}" class="${f === k ? 'on' : ''}">${v}</button>`).join('')}</div>
-      <table class="table cards"><thead><tr><th>Code</th><th>MAC</th><th>Customer</th><th>Device</th><th>Last online</th><th>Expires</th><th>Status</th><th></th></tr></thead>
+      <div class="bulk" id="bulk" hidden>
+        <b id="bulkn"></b>
+        <button class="xs" data-bulk="extend" data-m="1">+1 month</button>
+        <button class="xs" data-bulk="extend" data-m="3">+3 months</button>
+        <button class="xs" data-bulk="extend" data-m="12">+12 months</button>
+        <button class="xs" data-bulk="block">Block</button>
+        <button class="xs" data-bulk="unblock">Unblock</button>
+        <button class="xs danger" data-bulk="delete">Delete</button>
+        <button class="xs ghost" id="bulkclear">Clear</button>
+      </div>
+      <table class="table cards devtable"><thead><tr><th class="sel"><input type="checkbox" id="selall" title="Select all shown"></th><th>Code</th><th>MAC</th><th>Customer</th><th>Device</th><th>Last online</th><th>Expires</th><th>Status</th><th></th></tr></thead>
       <tbody id="rows"></tbody></table>
     </div>`);
   bindPending(document.getElementById('pending'));
   const rows = document.getElementById('rows');
   let lastList = [];
+  const selected = new Set();
+  const syncBulk = () => {
+    const shown = lastList.filter((d) => selected.has(d.mac)).length;
+    document.getElementById('bulk').hidden = !selected.size;
+    document.getElementById('bulkn').textContent = `${selected.size} selected`;
+    const all = document.getElementById('selall');
+    all.checked = lastList.length > 0 && shown === lastList.length;
+    all.indeterminate = shown > 0 && shown < lastList.length;
+  };
+  document.getElementById('selall').onchange = (e) => {
+    for (const d of lastList) if (e.target.checked) selected.add(d.mac); else selected.delete(d.mac);
+    draw();
+  };
+  document.getElementById('bulkclear').onclick = () => {
+    selected.clear();
+    draw();
+  };
+  document.querySelectorAll('[data-bulk]').forEach((b) => (b.onclick = async () => {
+    const action = b.dataset.bulk;
+    const n = selected.size;
+    if (action === 'delete' && !confirm(`Delete ${n} ${n === 1 ? "device" : "devices"}? Their playlists are removed.`)) return;
+    if (action === 'block' && !confirm(`Block ${n} ${n === 1 ? "device" : "devices"}?`)) return;
+    try {
+      const r = await api('/devices/bulk', { method: 'POST', body: { macs: [...selected], action, months: +b.dataset.m || undefined } });
+      toast(`Done for ${r.done} ${r.done === 1 ? 'device' : 'devices'}.`);
+      route();
+    } catch (ex) {
+      toast(ex.message, true);
+    }
+  }));
   const draw = () => {
     const term = document.getElementById('q').value.trim().toLowerCase();
     const flat = term.replace(/[:\-\s]/g, '');
@@ -329,15 +374,16 @@ async function pageDevices() {
     const list = devices.filter((d) => (!f || (f === 'expiring' ? isExpiring(d) : d.state === f)) && (!term ||
       (d.code && /^\d+$/.test(digits) && d.code.startsWith(digits)) ||
       (d.phone && /^\d+$/.test(digits) && digits.length >= 3 && d.phone.includes(digits)) ||
-      d.mac.replace(/:/g, '').toLowerCase().includes(flat) || d.name.toLowerCase().includes(term) || d.notes.toLowerCase().includes(term)));
+      d.mac.replace(/:/g, '').toLowerCase().includes(flat) || d.customerName.toLowerCase().includes(term) || d.name.toLowerCase().includes(term) || d.notes.toLowerCase().includes(term)));
     lastList = list;
     rows.innerHTML = list.length
       ? list.map((d) => {
         const remind = d.state === 'expired' || isExpiring(d);
         return `<tr class="click" data-mac="${esc(d.mac)}">
+          <td class="sel" data-l=""><input type="checkbox" data-sel ${selected.has(d.mac) ? 'checked' : ''}></td>
           <td class="mono code" data-l="Code">${esc(fmtCode(d.code))}</td>
           <td class="mono small" data-l="MAC">${esc(d.mac)}</td>
-          <td data-l="Customer">${esc(d.name) || '<span class="dim">No name</span>'}${d.phone ? `<div class="dim small">+${esc(d.phone)}</div>` : ''}</td>
+          <td data-l="Customer">${esc(d.customerName) || '<span class="dim">No name</span>'}${d.phone ? `<div class="dim small">+${esc(d.phone)}</div>` : ''}</td>
           <td class="small" data-l="Device">${esc(d.model) || '<span class="dim">Not seen yet</span>'}${d.version ? `<div class="dim">v${esc(d.version)}</div>` : ''}</td>
           <td class="small" data-l="Last online">${ago(d.lastSeen)}</td>
           <td data-l="Expires">${fmtDate(d.expires)}</td>
@@ -347,9 +393,15 @@ async function pageDevices() {
             ${remind ? `<a class="btn xs wa" target="_blank" rel="noopener" href="${esc(waLink(d.phone, reminderText(d)))}" title="Send a renewal reminder on WhatsApp">WhatsApp</a>` : ''}
           </td></tr>`;
       }).join('')
-      : `<tr><td colspan="8" class="empty">${devices.length ? 'No device matches.' : 'No devices yet. They appear here by themselves the first time the app opens.'}</td></tr>`;
+      : `<tr><td colspan="9" class="empty">${devices.length ? 'No device matches.' : 'No devices yet. They appear here by themselves the first time the app opens.'}</td></tr>`;
+    rows.querySelectorAll('[data-sel]').forEach((c) => (c.onchange = () => {
+      const mac = c.closest('tr').dataset.mac;
+      if (c.checked) selected.add(mac); else selected.delete(mac);
+      syncBulk();
+    }));
+    syncBulk();
     rows.querySelectorAll('tr[data-mac]').forEach((tr) => (tr.onclick = (e) => {
-      if (e.target.closest('.acts')) return;
+      if (e.target.closest('.acts, .sel')) return;
       location.hash = '#/device/' + encodeURIComponent(tr.dataset.mac);
     }));
     rows.querySelectorAll('[data-ext]').forEach((b) => (b.onclick = async (e) => {
@@ -432,6 +484,15 @@ async function pageDevice(mac) {
         <div class="row"><span class="dim small qlabel">${d.state === 'active' ? 'Renew' : 'Activate'}</span>
           ${[1, 3, 6, 12].map((n) => `<button data-act="${n}" class="${s.defaultMonths === n ? 'primary' : ''}">${n} ${n === 1 ? 'month' : 'months'}</button>`).join('')}</div>
       </div>
+      <div class="card stack">
+        <div class="row"><h2 style="flex:1">Customer</h2>
+          <button id="cust">${d.customer ? 'Change' : 'Link to a customer'}</button></div>
+        ${d.customer ? `<div class="row">
+            <a href="#/customer/${d.customer.id}" style="font-size:17px;font-weight:600">${esc(d.customer.name || 'No name')}</a>
+            ${d.customer.phone ? `<span class="dim">+${esc(d.customer.phone)}</span>` : ''}
+            ${d.customer.phone ? `<a class="btn xs wa" target="_blank" rel="noopener" href="${esc(waLink(d.customer.phone, ''))}">WhatsApp</a>` : ''}
+          </div>` : '<div class="dim">Link this device to a customer to keep their phone number and see all their devices together.</div>'}
+      </div>
       <div class="card"><div class="stats" style="margin:0">
         <div><span class="dim small">Device</span><div>${esc(d.model) || '—'}</div></div>
         <div><span class="dim small">App version</span><div>${esc(d.version) || '—'}</div></div>
@@ -440,10 +501,9 @@ async function pageDevice(mac) {
       </div></div>
 
       <form class="card stack" id="info">
-        <h2>Customer and subscription</h2>
+        <h2>Subscription</h2>
         <div class="grid2">
-          <label>Customer name<input name="name" value="${esc(d.name)}"></label>
-          <label>WhatsApp / phone, with country code<input name="phone" inputmode="tel" value="${esc(d.phone ? '+' + d.phone : '')}" placeholder="+44 7700 900123"></label>
+          <label>Device name (optional, e.g. Living room)<input name="name" value="${esc(d.name)}"></label>
           <label>Status
             <select name="status">
               <option value="active" ${d.status === 'active' ? 'selected' : ''}>Active</option>
@@ -460,7 +520,7 @@ async function pageDevice(mac) {
         <label>Notes (only you see these)<textarea name="notes">${esc(d.notes)}</textarea></label>
         <div class="row"><button class="primary" type="submit">Save changes</button>
           ${d.state !== 'blocked' && d.state !== 'inactive' ? `<a class="btn wa" target="_blank" rel="noopener" href="${esc(waLink(d.phone, reminderText(d)))}">Renewal reminder on WhatsApp</a>` : ''}
-          <span style="flex:1"></span><button type="button" class="danger" id="del">Delete device</button></div>
+          <span style="flex:1"></span><button type="button" id="move">Move to a new device</button><button type="button" class="danger" id="del">Delete device</button></div>
       </form>
 
       <div class="card stack">
@@ -474,6 +534,11 @@ async function pageDevice(mac) {
       <div class="card stack">
         <div class="row"><h2 style="flex:1">Messages to this device</h2><button id="addmsg">Send message</button></div>
         ${messageList(d.messages)}
+      </div>
+
+      <div class="card stack">
+        <h2>History</h2>
+        ${activityList(d.activity, false)}
       </div>
     </div>`);
 
@@ -499,7 +564,7 @@ async function pageDevice(mac) {
     e.preventDefault();
     const f = new FormData(form);
     try {
-      await api('/devices/' + encodeURIComponent(d.mac), { method: 'PATCH', body: { name: f.get('name'), phone: f.get('phone'), status: f.get('status'), expires: fromInputDate(f.get('expires')), notes: f.get('notes') } });
+      await api('/devices/' + encodeURIComponent(d.mac), { method: 'PATCH', body: { name: f.get('name'), status: f.get('status'), expires: fromInputDate(f.get('expires')), notes: f.get('notes') } });
       toast('Saved. The device picks it up the next time it opens or within 30 minutes.');
       route();
     } catch (ex) { toast(ex.message, true); }
@@ -518,6 +583,178 @@ async function pageDevice(mac) {
   }));
   document.getElementById('addmsg').onclick = () => messageDialog(d.mac);
   bindMessageDeletes();
+  document.getElementById('cust').onclick = () => customerPicker(d);
+  document.getElementById('move').onclick = () => dialog(`
+    <h2>Move to a new device</h2>
+    <div class="dim small">For a customer who changed TV or box. Their subscription, expiry, playlists and messages move to the new device,
+      and this one goes back to the activation screen. Open the app on the new device first.</div>
+    <label>Code or MAC of the new device<input name="to" class="mono" required placeholder="395 587" autocomplete="off"></label>`, async (f) => {
+    const n = await api('/devices/' + encodeURIComponent(d.mac) + '/move', { method: 'POST', body: { to: f.get('to') } });
+    toast(`Moved to ${fmtCode(n.code)}. The new device opens within seconds.`);
+    location.hash = '#/device/' + encodeURIComponent(n.mac);
+  }, 'Move');
+}
+
+async function customerPicker(d) {
+  const list = await api('/customers');
+  const dlg = dialog(`
+    <h2>Customer for ${esc(fmtCode(d.code))}</h2>
+    <label>Existing customer
+      <select name="cid">
+        <option value="">— New customer —</option>
+        ${list.map((c) => `<option value="${c.id}" ${d.customer?.id === c.id ? 'selected' : ''}>${esc(c.name || 'No name')}${c.phone ? ' · +' + esc(c.phone) : ''} (${c.devices.length})</option>`).join('')}
+      </select>
+    </label>
+    <div class="stack" data-new>
+      <label>Name<input name="name" autocomplete="off" value="${esc(d.customer ? '' : d.name)}"></label>
+      <label>WhatsApp / phone, with country code<input name="phone" inputmode="tel" placeholder="+44 7700 900123" autocomplete="off"></label>
+    </div>
+    ${d.customer ? '<label class="check"><input type="checkbox" name="unlink"> Remove this device from its customer</label>' : ''}`, async (f) => {
+    if (f.get('unlink')) {
+      await api('/devices/' + encodeURIComponent(d.mac), { method: 'PATCH', body: { customerId: null } });
+    } else if (f.get('cid')) {
+      await api('/devices/' + encodeURIComponent(d.mac), { method: 'PATCH', body: { customerId: +f.get('cid') } });
+    } else {
+      await api('/customers', { method: 'POST', body: { name: f.get('name'), phone: f.get('phone'), mac: d.mac } });
+    }
+    route();
+  });
+  const sel = dlg.querySelector('[name=cid]');
+  const sync = () => (dlg.querySelector('[data-new]').hidden = !!sel.value);
+  sel.onchange = sync;
+  sync();
+}
+
+function activityList(list, withDevice) {
+  if (!list.length) return '<div class="dim">Nothing yet.</div>';
+  return `<table class="table act"><tbody>${list.map((a) => `
+    <tr><td class="small dim nowrap">${esc(new Date(a.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }))}</td>
+      <td><b>${esc(a.action)}</b>${a.detail ? ` <span class="dim small">${esc(a.detail)}</span>` : ''}</td>
+      ${withDevice ? `<td class="mono small">${a.mac ? `<a href="#/device/${encodeURIComponent(a.mac)}">${esc(a.code ? fmtCode(a.code) : a.mac)}</a>` : ''}</td>` : ''}
+      <td class="small dim">${esc(a.actor)}</td></tr>`).join('')}</tbody></table>`;
+}
+
+// ---------- customers ----------
+async function pageCustomers() {
+  const list = await api('/customers');
+  const q = sessionStorage.getItem('vip_cq') || '';
+  shell('customers', `
+    <div class="head"><h1 class="grow">Customers</h1><button class="primary" id="add">Add customer</button></div>
+    <div class="card">
+      <input id="q" placeholder="Name, phone or note" value="${esc(q)}" autocomplete="off" style="margin-bottom:8px">
+      <table class="table cards"><thead><tr><th>Customer</th><th>Phone</th><th>Devices</th><th>Next expiry</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+    </div>`);
+  const rows = document.getElementById('rows');
+  const draw = () => {
+    const t = document.getElementById('q').value.trim().toLowerCase();
+    const digits = t.replace(/\D/g, '');
+    const l = list.filter((c) => !t || c.name.toLowerCase().includes(t) || c.notes.toLowerCase().includes(t) || (digits.length >= 3 && c.phone.includes(digits)));
+    rows.innerHTML = l.length ? l.map((c) => `
+      <tr class="click" data-id="${c.id}">
+        <td data-l="Customer"><b>${esc(c.name || 'No name')}</b></td>
+        <td data-l="Phone" class="small">${c.phone ? '+' + esc(c.phone) : '<span class="dim">—</span>'}</td>
+        <td data-l="Devices">${c.devices.map((d) => pill(d.state)).join(' ') || '<span class="dim">None</span>'}</td>
+        <td data-l="Next expiry">${c.nextExpiry ? fmtDate(c.nextExpiry) : '—'}</td>
+        <td class="acts" data-l="">${c.phone ? `<a class="btn xs wa" target="_blank" rel="noopener" href="${esc(waLink(c.phone, ''))}">WhatsApp</a>` : ''}</td>
+      </tr>`).join('') : `<tr><td colspan="5" class="empty">${list.length ? 'No customer matches.' : 'No customers yet. Open a device and press "Link to a customer".'}</td></tr>`;
+    rows.querySelectorAll('tr[data-id]').forEach((tr) => (tr.onclick = (e) => {
+      if (e.target.closest('.acts')) return;
+      location.hash = '#/customer/' + tr.dataset.id;
+    }));
+  };
+  draw();
+  document.getElementById('q').oninput = (e) => {
+    sessionStorage.setItem('vip_cq', e.target.value);
+    draw();
+  };
+  document.getElementById('add').onclick = () => dialog(`
+    <h2>Add customer</h2>
+    <label>Name<input name="name" autocomplete="off"></label>
+    <label>WhatsApp / phone, with country code<input name="phone" inputmode="tel" placeholder="+44 7700 900123" autocomplete="off"></label>
+    <label>Code of a device to add now (optional)<input name="code" class="mono" placeholder="395 587" autocomplete="off"></label>`, async (f) => {
+    let mac = null;
+    const code = String(f.get('code') || '').replace(/\s/g, '');
+    if (code) {
+      const found = (await api('/devices?q=' + encodeURIComponent(code))).find((d) => d.code === code);
+      if (!found) throw new Error('No device with that code.');
+      mac = found.mac;
+    }
+    const c = await api('/customers', { method: 'POST', body: { name: f.get('name'), phone: f.get('phone'), mac } });
+    location.hash = '#/customer/' + c.id;
+  });
+}
+
+async function pageCustomer(id) {
+  const [c, s] = await Promise.all([api('/customers/' + id), settingsCached()]);
+  shell('customers', `
+    <div class="head"><a href="#/customers" class="btn ghost">‹ Customers</a><h1 class="grow">${esc(c.name || 'No name')}</h1>
+      ${c.phone ? `<a class="btn wa" target="_blank" rel="noopener" href="${esc(waLink(c.phone, ''))}">WhatsApp</a>` : ''}</div>
+    <div class="stack">
+      <form class="card stack" id="f">
+        <div class="grid2">
+          <label>Name<input name="name" value="${esc(c.name)}"></label>
+          <label>WhatsApp / phone, with country code<input name="phone" inputmode="tel" value="${esc(c.phone ? '+' + c.phone : '')}"></label>
+        </div>
+        <label>Notes<textarea name="notes">${esc(c.notes)}</textarea></label>
+        <div class="row"><button class="primary" type="submit">Save</button><span style="flex:1"></span><button type="button" class="danger" id="del">Delete customer</button></div>
+      </form>
+      <div class="card stack">
+        <div class="row"><h2 style="flex:1">Devices</h2><button id="link">Add a device by code</button></div>
+        ${c.devices.length ? `
+          <div class="row"><span class="dim small">All devices:</span>
+            ${[1, 3, 6, 12].map((m) => `<button data-all="${m}">+${m} ${m === 1 ? 'month' : 'months'}</button>`).join('')}</div>
+          <table class="table cards"><thead><tr><th>Code</th><th>Device</th><th>Expires</th><th>Status</th><th></th></tr></thead><tbody>
+          ${c.devices.map((d) => `<tr class="click" data-mac="${esc(d.mac)}">
+            <td class="mono code" data-l="Code">${esc(fmtCode(d.code))}</td>
+            <td data-l="Device">${esc(d.name || d.model || '—')}${d.name && d.model ? `<div class="dim small">${esc(d.model)}</div>` : ''}</td>
+            <td data-l="Expires">${fmtDate(d.expires)}</td><td data-l="Status">${pill(d.state)}</td>
+            <td class="acts" data-l="">${(d.state === 'expired' || isExpiring(d)) && c.phone ? `<a class="btn xs wa" target="_blank" rel="noopener" href="${esc(waLink(c.phone, reminderText({ ...d, name: c.name })))}">Reminder</a>` : ''}</td>
+          </tr>`).join('')}</tbody></table>` : '<div class="dim">No devices yet.</div>'}
+      </div>
+    </div>`);
+  document.getElementById('f').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    try {
+      await api('/customers/' + c.id, { method: 'PATCH', body: { name: f.get('name'), phone: f.get('phone'), notes: f.get('notes') } });
+      toast('Saved.');
+      route();
+    } catch (ex) { toast(ex.message, true); }
+  };
+  document.getElementById('del').onclick = async () => {
+    if (!confirm('Delete this customer? Their devices stay, without a customer.')) return;
+    await api('/customers/' + c.id, { method: 'DELETE' });
+    location.hash = '#/customers';
+  };
+  document.querySelectorAll('tr[data-mac]').forEach((tr) => (tr.onclick = (e) => {
+    if (e.target.closest('.acts')) return;
+    location.hash = '#/device/' + encodeURIComponent(tr.dataset.mac);
+  }));
+  document.querySelectorAll('[data-all]').forEach((b) => (b.onclick = async () => {
+    try {
+      const r = await api('/devices/bulk', { method: 'POST', body: { macs: c.devices.filter((d) => d.state !== 'blocked').map((d) => d.mac), action: 'extend', months: +b.dataset.all } });
+      toast(`${r.done} ${r.done === 1 ? 'device' : 'devices'} extended.`);
+      route();
+    } catch (ex) { toast(ex.message, true); }
+  }));
+  document.getElementById('link').onclick = () => dialog(`
+    <h2>Add a device</h2>
+    <label>Activation code shown on the TV<input name="code" class="mono" required placeholder="395 587" autocomplete="off"></label>`, async (f) => {
+    const code = String(f.get('code')).replace(/\s/g, '');
+    const found = (await api('/devices?q=' + encodeURIComponent(code))).find((d) => d.code === code);
+    if (!found) throw new Error('No device with that code.');
+    await api('/devices/' + encodeURIComponent(found.mac), { method: 'PATCH', body: { customerId: c.id } });
+    route();
+  }, 'Add');
+  void s;
+}
+
+// ---------- activity ----------
+async function pageActivity() {
+  const list = await api('/activity?limit=500');
+  shell('activity', `
+    <div class="head"><h1 class="grow">Activity</h1></div>
+    <div class="card">${activityList(list, true)}</div>`);
 }
 
 function playlistDialog(mac, p, library = false) {
