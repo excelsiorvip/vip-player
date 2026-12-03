@@ -106,7 +106,7 @@ fun Shell(
             RailIcon(Icons.Outlined.Videocam, "Recordings", tab == ShellTab.RECORDINGS) {
                 if (tab != ShellTab.RECORDINGS) nav.replace(Route.Recordings(playlist))
             }
-            if (onRefresh != null) RailIcon(Icons.Outlined.Refresh, "Update list", false, onRefresh)
+            if (onRefresh != null) RailIcon(Icons.Outlined.Refresh, "Update list", false, onClick = onRefresh)
             Spacer(Modifier.height(10.dp))
             RailIcon(Icons.Outlined.AccountCircle, "Playlists", false) { nav.popTo { it is Route.Home } }
             RailIcon(Icons.Outlined.Settings, "Settings", false) { nav.push(Route.Settings) }
