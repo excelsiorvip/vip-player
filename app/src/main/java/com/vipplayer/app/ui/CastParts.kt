@@ -201,6 +201,10 @@ fun ActorScreen(playlist: Playlist, tv: Boolean, person: CastMember, nav: Nav) {
     val first = remember { FocusRequester() }
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            if (LocalBack.current != null) {
+                BackChip()
+                Spacer(Modifier.width(18.dp))
+            }
             ActorPhoto(person, 84)
             Spacer(Modifier.width(18.dp))
             Column {

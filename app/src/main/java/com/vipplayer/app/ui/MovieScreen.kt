@@ -74,6 +74,10 @@ fun MovieScreen(playlist: Playlist, movie: Channel, nav: com.vipplayer.app.Nav) 
 
     val details: @Composable () -> Unit = {
         Column {
+            if (LocalBack.current != null) {
+                BackChip()
+                Spacer(Modifier.height(10.dp))
+            }
             Text(movie.name, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
             val meta = metaLine(info)
             if (meta.isNotEmpty()) {

@@ -104,7 +104,9 @@ private fun AppRoot() {
         val top = stack[stack.lastIndex]
         val wide = LocalConfiguration.current.screenWidthDp >= 600
         UpdateCheck()
+        val back: (() -> Unit)? = if (stack.size > 1) ({ nav.pop() }) else null
         holder.SaveableStateProvider(stack.size) {
+          androidx.compose.runtime.CompositionLocalProvider(com.vipplayer.app.ui.LocalBack provides back) {
           key(top) {
             when (top) {
                 Route.Home -> HomeScreen(nav)
@@ -127,6 +129,7 @@ private fun AppRoot() {
                 is Route.Search -> SearchScreen(top.playlist, nav)
                 Route.Settings -> SettingsScreen()
             }
+          }
           }
         }
     }

@@ -1,5 +1,12 @@
 package com.vipplayer.app.ui
 
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material3.Icon
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -174,12 +181,38 @@ fun Logo(url: String, name: String, size: Dp, modifier: Modifier = Modifier) {
     }
 }
 
+/** Goes one screen back; null on the first screen. Provided by MainActivity. */
+val LocalBack = staticCompositionLocalOf<(() -> Unit)?> { null }
+
+/** Small gold-outlined "Back" pill. Shows nothing when there is no screen to go back to. */
+@Composable
+fun BackChip(modifier: Modifier = Modifier) {
+    val back = LocalBack.current ?: return
+    val pill = RoundedCornerShape(50)
+    FocusBox(
+        onClick = back,
+        shape = pill,
+        padding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+        modifier = modifier.border(1.dp, Brush.horizontalGradient(MetalGold.map { it.copy(alpha = 0.6f) }), pill),
+    ) { focused ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.AutoMirrored.Outlined.ArrowBack, null, Modifier.size(18.dp), tint = if (focused) VipColors.OnAccent else VipColors.Accent)
+            Spacer(Modifier.width(6.dp))
+            Text("Back", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (focused) VipColors.OnAccent else VipColors.Text)
+        }
+    }
+}
+
 @Composable
 fun TopBar(title: String, actions: @Composable () -> Unit = {}) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (LocalBack.current != null) {
+            BackChip()
+            Spacer(Modifier.width(14.dp))
+        }
         Text(
             title,
             fontSize = 20.sp,

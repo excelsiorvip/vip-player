@@ -1,5 +1,6 @@
 package com.vipplayer.app.ui
 
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import android.text.format.DateFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -85,6 +86,7 @@ fun Shell(
         ) {
             Icon(Icons.Outlined.PlayCircle, null, tint = VipColors.Accent, modifier = Modifier.size(28.dp))
             Spacer(Modifier.height(6.dp))
+            LocalBack.current?.let { back -> RailIcon(Icons.AutoMirrored.Outlined.ArrowBack, "Back", false, tint = VipColors.Accent, onClick = back) }
             RailIcon(Icons.Outlined.Search, "Search", tab == ShellTab.SEARCH) {
                 if (tab != ShellTab.SEARCH) nav.push(Route.Search(playlist))
             }
@@ -123,14 +125,14 @@ fun Shell(
 }
 
 @Composable
-private fun RailIcon(icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit) {
+private fun RailIcon(icon: ImageVector, label: String, selected: Boolean, tint: Color? = null, onClick: () -> Unit) {
     FocusBox(
         onClick = onClick,
         selected = selected,
         shape = RoundedCornerShape(12.dp),
         padding = PaddingValues(8.dp),
     ) {
-        Icon(icon, label, modifier = Modifier.size(22.dp), tint = if (it) VipColors.OnAccent else if (selected) Color.White else VipColors.TextDim)
+        Icon(icon, label, modifier = Modifier.size(22.dp), tint = if (it) VipColors.OnAccent else if (selected) Color.White else tint ?: VipColors.TextDim)
     }
 }
 
