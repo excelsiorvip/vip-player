@@ -14,6 +14,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -64,6 +65,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -242,21 +244,41 @@ private fun BigTile(
                     bigShape,
                 ),
             )
-            Column(Modifier.align(Alignment.Center).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(icon, null, Modifier.size(if (focused) 70.dp else 62.dp), tint = if (focused) VipColors.Accent2 else VipColors.Accent)
-                Spacer(Modifier.height(6.dp))
-                Text(title, color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
-                if (count != null) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        count,
-                        color = Color.White,
-                        fontSize = 15.sp,
-                        modifier = Modifier
-                            .background(Color(0x99000000), RoundedCornerShape(20.dp))
-                            .border(1.dp, Brush.horizontalGradient(MetalGold), RoundedCornerShape(20.dp))
-                            .padding(horizontal = 22.dp, vertical = 5.dp),
-                    )
+            // Sizes follow the card height so the icon, title and count pill always fit (no clipped pill on short screens).
+            BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp)) {
+                val h = maxHeight.value
+                val iconDp = (h * 0.26f).coerceIn(28f, 70f).dp
+                val titleSp = (h * 0.15f).coerceIn(18f, 38f)
+                val pillSp = (h * 0.075f).coerceIn(11f, 15f)
+                Column(
+                    Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Icon(icon, null, Modifier.size(if (focused) iconDp * 1.1f else iconDp), tint = if (focused) VipColors.Accent2 else VipColors.Accent)
+                    Spacer(Modifier.height(4.dp))
+                    Text(title, color = Color.White, fontSize = titleSp.sp, lineHeight = (titleSp * 1.15f).sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                    if (count != null) {
+                        Spacer(Modifier.height(6.dp))
+                        Box(
+                            Modifier
+                                .background(Color(0xB3000000), RoundedCornerShape(50))
+                                .border(1.dp, Brush.horizontalGradient(MetalGold), RoundedCornerShape(50))
+                                .padding(horizontal = 20.dp, vertical = 4.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                count,
+                                color = Color.White,
+                                fontSize = pillSp.sp,
+                                lineHeight = (pillSp * 1.3f).sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
                 }
             }
         }
