@@ -4,12 +4,6 @@ import androidx.media3.common.MediaMetadata
 import androidx.mediarouter.app.MediaRouteChooserDialog
 import androidx.media3.cast.SessionAvailabilityListener
 import androidx.media3.cast.CastPlayer
-import androidx.compose.material.icons.filled.FiberManualRecord
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Pause
-import androidx.media3.exoplayer.source.ProgressiveMediaSource
-import com.vipplayer.app.background.GrowingFileDataSource
-import com.vipplayer.app.background.Timeshift
 import android.app.AlertDialog
 import android.graphics.Color as AndroidColor
 import android.app.PictureInPictureParams
@@ -229,7 +223,7 @@ class PlayerActivity : ComponentActivity() {
     private val channel get() = PlayerQueue.channels[index]
 
     private val hideOverlay = Runnable { overlay = false }
-    private val stallCheck = Runnable { if (!(tsOn && Timeshift.writing)) reconnect("Stream stalled") }
+    private val stallCheck = Runnable { reconnect("Stream stalled") }
     private val nextEpisode = Runnable { zap(1) }
     private val commitNumber = Runnable {
         val n = numberEntry.toIntOrNull()
@@ -255,11 +249,6 @@ class PlayerActivity : ComponentActivity() {
             if (++tickCount % 10 == 0 && player.isPlaying) saveProgress()
             if (showStats && tickCount % 2 == 0) stats = readStats()
             updateEpisodeHelpers()
-            if (tsOn) {
-                val playing = player.playbackState != Player.STATE_IDLE
-                val cur = Timeshift.msAt(tsBase) + (if (playing) player.currentPosition else 0L)
-                tsBehind = (Timeshift.savedMs - cur).coerceAtLeast(0L)
-            }
             val sa = sleepAt
             if (sa > 0) {
                 val left = sa - System.currentTimeMillis()
@@ -516,81 +505,6 @@ class PlayerActivity : ComponentActivity() {
         Toast.makeText(this, "Intro skipped", Toast.LENGTH_SHORT).show()
     }
 
-    // ------------------------------------------------------ live TV pause (timeshift)
-
-    /** Live TV is paused or playing from the local timeshift file. */
-    private var tsOn by mutableStateOf(false)
-    private var tsUsed = false
-    private var tsBase = 0L
-    private var tsBehind by mutableLongStateOf(0L)
-
-    private val canTimeshift get() = live && !PlayerQueue.catchup
-
-    private fun startTimeshift() {
-        if (!canTimeshift) return
-        handler.removeCallbacks(stallCheck)
-        handler.removeCallbacks(retry)
-        retryPending = false
-        player.stop() // frees the provider connection; the saver uses it instead
-        player.playWhenReady = false
-        if (borrowed) LivePlayer.url = null
-        Timeshift.start(applicationContext, channel.url)
-        tsOn = true
-        tsUsed = true
-        tsBase = 0
-        paused = true
-        buffering = false
-        status = null
-        showOverlay()
-        Toast.makeText(this, "Live TV paused. Press play (or OK) to continue from here", Toast.LENGTH_LONG).show()
-    }
-
-    private fun playFromTimeshift(offset: Long) {
-        val f = Timeshift.file ?: return goLive()
-        tsBase = offset
-        val src = ProgressiveMediaSource.Factory(GrowingFileDataSource.Factory(f, offset))
-            .createMediaSource(MediaItem.fromUri(android.net.Uri.fromFile(f)))
-        player.setMediaSource(src)
-        player.prepare()
-        player.playWhenReady = true
-        paused = false
-        showOverlay()
-    }
-
-    /** Left/Right while live TV is paused: move inside what was saved; past the end = live. */
-    private fun seekTimeshift(deltaMs: Long) {
-        if (!tsOn) {
-            if (canTimeshift) Toast.makeText(this, "Pause first, then you can rewind live TV", Toast.LENGTH_SHORT).show()
-            showOverlay()
-            return
-        }
-        val playing = player.playbackState != Player.STATE_IDLE
-        val cur = Timeshift.msAt(tsBase) + (if (playing) player.currentPosition else 0L)
-        val target = cur + deltaMs
-        if (deltaMs > 0 && target >= Timeshift.savedMs - 3_000) {
-            goLive()
-            return
-        }
-        playFromTimeshift(Timeshift.offsetFor(target.coerceAtLeast(0)))
-    }
-
-    private fun goLive() {
-        val wasOn = tsOn
-        Timeshift.stop()
-        tsOn = false
-        if (wasOn) {
-            Toast.makeText(this, "Back to live", Toast.LENGTH_SHORT).show()
-            open()
-        }
-    }
-
-    private fun stopTimeshiftQuietly() {
-        if (tsOn) {
-            Timeshift.stop()
-            tsOn = false
-        }
-    }
-
     // ----------------------------------------------------------------- Chromecast
 
     private var castPlayer: CastPlayer? = null
@@ -621,7 +535,6 @@ class PlayerActivity : ComponentActivity() {
 
     private fun sendToCast(cp: CastPlayer) {
         val ch = channel
-        stopTimeshiftQuietly()
         val pos = if (!live) player.currentPosition else 0L
         player.pause()
         paused = true
@@ -667,10 +580,7 @@ class PlayerActivity : ComponentActivity() {
                         retries = 0
                         status = null
                     }
-                    Player.STATE_ENDED -> if (live && tsOn) {
-                        Timeshift.error?.let { Toast.makeText(this@PlayerActivity, it, Toast.LENGTH_LONG).show() }
-                        goLive()
-                    } else if (live) {
+                    Player.STATE_ENDED -> if (live) {
                         reconnect("Connection lost")
                     } else {
                         val d = player.duration
@@ -708,10 +618,6 @@ class PlayerActivity : ComponentActivity() {
                     open()
                     return
                 }
-                if (tsOn) {
-                    goLive()
-                    return
-                }
                 reconnect("Stream error")
             }
     }
@@ -737,7 +643,6 @@ class PlayerActivity : ComponentActivity() {
 
     private fun open(reuse: Boolean = false) {
         resetEpisodeHelpers()
-        stopTimeshiftQuietly()
         handler.removeCallbacks(retry)
         handler.removeCallbacks(stallCheck)
         val ch = channel
@@ -841,18 +746,6 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun togglePause() {
-        if (canTimeshift) {
-            when {
-                !tsOn -> startTimeshift()
-                player.playbackState == Player.STATE_IDLE -> playFromTimeshift(tsBase)
-                else -> {
-                    player.playWhenReady = !player.playWhenReady
-                    paused = !player.playWhenReady
-                    showOverlay()
-                }
-            }
-            return
-        }
         player.playWhenReady = !player.playWhenReady
         paused = !player.playWhenReady
         showOverlay()
@@ -917,13 +810,6 @@ class PlayerActivity : ComponentActivity() {
                 Toast.makeText(this, if (added) "Added to favorites" else "Removed from favorites", Toast.LENGTH_SHORT).show()
             },
         )
-        if (canTimeshift) {
-            if (tsOn) {
-                items.add("Back to live" to { goLive() })
-            } else {
-                items.add("Pause live TV" to { startTimeshift() })
-            }
-        }
         if (live && !PlayerQueue.catchup) {
             items.add("Last channel" to { lastChannel() })
             items.add("Record this programme" to { recordNow() })
@@ -1049,17 +935,15 @@ class PlayerActivity : ComponentActivity() {
         when (code) {
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP -> zap(-1)
             KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> zap(1)
-            KeyEvent.KEYCODE_DPAD_LEFT -> if (tsOn) seekTimeshift(-30_000) else if (live) openList() else seekBy(-10_000)
-            KeyEvent.KEYCODE_MEDIA_REWIND -> if (live) seekTimeshift(-30_000) else seekBy(-10_000)
-            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> if (tsOn) seekTimeshift(30_000) else if (live) showOverlay() else seekBy(10_000)
+            KeyEvent.KEYCODE_DPAD_LEFT -> if (live) openList() else seekBy(-10_000)
+            KeyEvent.KEYCODE_MEDIA_REWIND -> if (live) showOverlay() else seekBy(-10_000)
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> if (live) showOverlay() else seekBy(10_000)
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER ->
                 if (numberEntry.isNotEmpty()) {
                     handler.removeCallbacks(commitNumber)
                     commitNumber.run()
                 } else if (event.repeatCount > 0) {
                     Unit
-                } else if (tsOn) {
-                    togglePause()
                 } else if (live) {
                     // OK opens the channel list, like most TV players.
                     openList()
@@ -1141,14 +1025,6 @@ class PlayerActivity : ComponentActivity() {
         castPlayer?.let {
             it.setSessionAvailabilityListener(null)
             it.release()
-        }
-        if (tsUsed) {
-            Timeshift.stop()
-            if (borrowed && ::player.isInitialized) {
-                // The preview must reconnect to the live stream, not the deleted pause file.
-                player.stop()
-                LivePlayer.url = null
-            }
         }
         if (::player.isInitialized) {
             player.removeListener(listener)
@@ -1350,17 +1226,6 @@ class PlayerActivity : ComponentActivity() {
                     color = Color.White.copy(alpha = 0.6f),
                     maxLines = 1,
                 )
-                if (tsOn) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        (if (paused || player.playbackState == Player.STATE_IDLE) "⏸ Paused" else "▶ Timeshift") +
-                            "  ·  ${fmt(tsBehind)} behind live  ·  ◀ ▶ 30 s  ·  Menu: back to live",
-                        color = VipColors.Accent,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                    )
-                }
                 if (live && epg.isNotEmpty()) {
                     val (now, next) = nowAndNext(epg, System.currentTimeMillis())
                     if (now != null) {
@@ -1407,10 +1272,6 @@ class PlayerActivity : ComponentActivity() {
                         Text(fmt(duration), color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
                     }
                 }
-            }
-            if (canTimeshift) {
-                Btn(if (tsOn && !paused && player.playbackState != Player.STATE_IDLE) Icons.Filled.Pause else Icons.Filled.PlayArrow, "Pause or play") { togglePause() }
-                if (tsOn) Btn(Icons.Filled.FiberManualRecord, "Back to live") { goLive() }
             }
             if (live) {
                 Btn(Icons.Filled.Menu, "Channel list") { openList() }
