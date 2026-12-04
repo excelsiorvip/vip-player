@@ -124,6 +124,13 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
       WHERE (mac IS NULL OR mac = ?) AND (expires_at IS NULL OR expires_at > ?) ORDER BY id`),
   };
 
+  // A linked device follows its main device: same subscription, same playlists.
+  const lead = (d) => (d.parent_mac && q.device.get(d.parent_mac)) || d;
+  const eff = (d) => {
+    const p = lead(d);
+    return p === d ? d : { ...d, status: p.status, expires_at: p.expires_at };
+  };
+
   app.post('/api/v1/hello', (req, res) => {
     const b = req.body || {};
     const mac = normMac(b.mac);
@@ -155,7 +162,8 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
       q.touch.run(info);
     }
     d = q.device.get(mac);
-    const state = deviceState(d, now);
+    const e = eff(d);
+    const state = deviceState(e, now);
     const locked = state === 'blocked' || state === 'inactive' || state === 'expired';
     const clientCode = +b.versionCode || 0;
     const update = s.update && s.update.versionCode > clientCode ? s.update : null;
@@ -165,12 +173,14 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
       name: d.name,
       state,
       locked,
-      expires: d.expires_at,
+      expires: e.expires_at,
+      // The time that ran out (or is running) is a free trial: the TV says "Free trial expired".
+      trial: e.status === 'trial',
       support: s.support,
       // A reseller's device shows the reseller's WhatsApp on the activation screen.
       whatsapp: (d.reseller_id && db.prepare('SELECT phone FROM resellers WHERE id = ?').get(d.reseller_id)?.phone) || s.whatsapp,
       // A locked device gets no playlists.
-      playlists: locked ? [] : q.playlists.all(mac),
+      playlists: locked ? [] : q.playlists.all(lead(d).mac),
       offers: q.offers.all(),
       messages: q.messages.all(mac, now),
       update,
@@ -400,9 +410,10 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
     customerName: c?.name || d.name,
     phone: c?.phone || d.phone || '',
     notes: d.notes,
-    status: d.status,
-    state: deviceState(d, now),
-    expires: d.expires_at,
+    status: eff(d).status,
+    state: deviceState(eff(d), now),
+    expires: eff(d).expires_at,
+    parentMac: d.parent_mac || null,
     model: d.model,
     version: d.app_version,
     ip: d.ip,
@@ -426,7 +437,7 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
   admin.get('/stats', (req, res) => {
     const now = Date.now();
     const rid = req.reseller?.id || 0;
-    const rows = db.prepare('SELECT status, expires_at, last_seen, created_at FROM devices WHERE (? = 0 OR reseller_id = ?)').all(rid, rid);
+    const rows = db.prepare('SELECT * FROM devices WHERE (? = 0 OR reseller_id = ?)').all(rid, rid).map(eff);
     const out = { total: rows.length, active: 0, trial: 0, expiring: 0, expired: 0, blocked: 0, pending: 0, off: 0, online24h: 0, newPerDay: [] };
     for (const r of rows) {
       const st = deviceState(r, now);
@@ -507,7 +518,9 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
     if (!d) return;
     res.json({
       ...deviceOut(d),
-      playlists: req.reseller ? q.playlistsFull.all(d.mac).map(hideLibraryLogin) : q.playlists.all(d.mac),
+      parent: d.parent_mac ? db.prepare('SELECT mac, code, name, model FROM devices WHERE mac = ?').get(d.parent_mac) || null : null,
+      links: db.prepare('SELECT mac, code, name, model, last_seen AS lastSeen FROM devices WHERE parent_mac = ? ORDER BY created_at').all(d.mac),
+      playlists: req.reseller ? q.playlistsFull.all(d.mac).map(hideLibraryLogin) : q.playlistsFull.all(d.mac),
       messages: db.prepare('SELECT id, title, body, created_at AS created, expires_at AS expires FROM messages WHERE mac = ? ORDER BY id DESC').all(d.mac),
       activity: db.prepare('SELECT at, actor, action, detail FROM activity WHERE mac = ? ORDER BY id DESC LIMIT 30').all(d.mac),
     });
@@ -565,7 +578,31 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
   // ---- one-click activation ----
   // { kind: 'trial', days } or { kind: 'active', months }, plus an optional library playlist.
   /** Trial ({ kind: 'trial', days }) or activation/renewal ({ kind: 'active', months }), plus an optional library playlist. */
+  /** The playlist a one-step activation gives: a saved server plus the customer's username and password, or an M3U link. */
+  function subscriptionFrom(p) {
+    if (!p) return null;
+    if (p.templateId) {
+      const t = db.prepare('SELECT * FROM templates WHERE id = ?').get(+p.templateId);
+      if (!t) throw Object.assign(new Error('That server is no longer saved.'), { status: 404 });
+      if (t.type === 'M3U') return { name: t.name, type: 'M3U', url: t.url, server: '', username: '', password: '', templateId: t.id };
+      const username = str(p.username, 200) || t.username;
+      const password = str(p.password, 200) || t.password;
+      if (!username || !password) throw Object.assign(new Error('Type the username and password.'), { status: 400 });
+      return { name: t.name, type: 'XTREAM', url: '', server: t.server, username, password, templateId: t.id };
+    }
+    return { ...playlistFrom({ ...p, name: p.name || 'VIP' }), templateId: null };
+  }
+
+  /**
+   * Trial ({ kind: 'trial', days }), activation ({ kind: 'active' } = no end date, or { months }, or { until }),
+   * or ending it now ({ kind: 'expire' }). An optional playlist ({ templateId, username, password } or { type: 'M3U', url })
+   * replaces the device's subscription playlist (the same playlist is updated, so the TV keeps favorites).
+   */
   function activate(req, d, b) {
+    if (d.parent_mac) {
+      const p = q.device.get(d.parent_mac);
+      throw Object.assign(new Error(`This device is linked to ${p ? p.code.replace(/(\d{3})(\d{3})/, '$1 $2') : 'another device'}. Change it there.`), { status: 400 });
+    }
     const now = Date.now();
     let status;
     let expires;
@@ -579,7 +616,7 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
       status = 'trial';
       expires = now + days * DAY;
       what = `Trial ${days} ${days === 1 ? 'day' : 'days'}`;
-    } else if (b.kind === 'active') {
+    } else if (b.kind === 'active' && (b.months || r)) {
       const months = Math.max(1, Math.min(60, Math.floor(+b.months) || 12));
       // Renewing an active device adds to its current end date.
       const renew = d.status === 'active' && d.expires_at && d.expires_at > now;
@@ -592,6 +629,15 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
         cost = months * CREDITS_PER_MONTH;
         if (r.credits < cost) throw Object.assign(new Error(`Not enough credits: this needs ${cost}, you have ${r.credits}. Ask your provider for more.`), { status: 402 });
       }
+    } else if (b.kind === 'active') {
+      status = 'active';
+      expires = +b.until > now ? +b.until : null;
+      what = 'Activated';
+    } else if (b.kind === 'expire') {
+      // The TV shows "Subscription expired" (or "Free trial expired" for a trial).
+      status = d.status === 'trial' ? 'trial' : 'active';
+      expires = now - 1000;
+      what = 'Expired';
     } else {
       throw Object.assign(new Error('Choose a trial or an activation.'), { status: 400 });
     }
@@ -600,6 +646,7 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
       template = db.prepare('SELECT * FROM templates WHERE id = ?').get(+b.templateId);
       if (!template) throw Object.assign(new Error('That playlist is no longer in the library.'), { status: 404 });
     }
+    const sub = subscriptionFrom(b.playlist);
     db.transaction(() => {
       db.prepare('UPDATE devices SET status = ?, expires_at = ? WHERE mac = ?').run(status, expires, d.mac);
       if (cost) {
@@ -607,13 +654,29 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
         db.prepare('INSERT INTO credit_log (reseller_id, at, amount, balance, reason, mac) VALUES (?, ?, ?, ?, ?, ?)')
           .run(r.id, now, -cost, r.credits - cost, `${what} · ${d.code}`, d.mac);
       }
+      if (sub) {
+        const cur = db.prepare('SELECT id FROM playlists WHERE mac = ? ORDER BY id LIMIT 1').get(d.mac);
+        if (cur) {
+          db.prepare('UPDATE playlists SET name = ?, type = ?, url = ?, server = ?, username = ?, password = ?, template_id = ?, updated_at = ? WHERE id = ?')
+            .run(sub.name, sub.type, sub.url, sub.server, sub.username, sub.password, sub.templateId, now, cur.id);
+        } else {
+          db.prepare('INSERT INTO playlists (mac, name, type, url, server, username, password, updated_at, template_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+            .run(d.mac, sub.name, sub.type, sub.url, sub.server, sub.username, sub.password, now, sub.templateId);
+        }
+      }
       if (template && !db.prepare('SELECT 1 FROM playlists WHERE mac = ? AND template_id = ?').get(d.mac, template.id)) {
         db.prepare(`INSERT INTO playlists (mac, name, type, url, server, username, password, updated_at, template_id)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
           .run(d.mac, template.name, template.type, template.url, template.server, template.username, template.password, now, template.id);
       }
     })();
-    log(req, what, d.mac, `until ${new Date(expires).toISOString().slice(0, 10)}${template ? `, playlist ${template.name}` : ''}${cost ? `, ${cost} ${cost === 1 ? 'credit' : 'credits'}` : ''}`);
+    const detail = [
+      expires && b.kind !== 'expire' ? `until ${new Date(expires).toISOString().slice(0, 10)}` : b.kind === 'active' ? 'no end date' : '',
+      sub ? `playlist ${sub.name}${sub.username ? ' · ' + sub.username : ''}` : '',
+      template ? `playlist ${template.name}` : '',
+      cost ? `${cost} ${cost === 1 ? 'credit' : 'credits'}` : '',
+    ].filter(Boolean).join(', ');
+    log(req, what, d.mac, detail);
     return deviceOut(q.device.get(d.mac));
   }
 
@@ -639,6 +702,8 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
       db.transaction(() => {
         for (const d of devices) {
           if (b.action === 'extend') activate(req, d, { kind: 'active', months: b.months, templateId: b.templateId });
+          else if (b.action === 'activate') activate(req, d, { kind: 'active' });
+          else if (b.action === 'expire') activate(req, d, { kind: 'expire' });
           else if (b.action === 'trial') activate(req, d, { kind: 'trial', days: b.days, templateId: b.templateId });
           else if (b.action === 'block') {
             db.prepare("UPDATE devices SET status = 'blocked' WHERE mac = ?").run(d.mac);
@@ -686,6 +751,40 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
     log(req, 'Moved to another device', from.mac, `to ${to.code} (${to.mac})`);
     log(req, 'Moved from another device', to.mac, `from ${from.code} (${from.mac})`);
     res.json(deviceOut(q.device.get(to.mac)));
+  });
+
+  // ---- linked devices: other TVs of the same customer use this device's subscription and playlists ----
+  const byCodeOrMac = (t) => {
+    const code = str(t, 40).replace(/\s/g, '');
+    return /^\d{6}$/.test(code) ? db.prepare('SELECT * FROM devices WHERE code = ?').get(code) : q.device.get(normMac(t) || '');
+  };
+  admin.post('/devices/:mac/links', (req, res) => {
+    let main = findDevice(req, res);
+    if (!main) return;
+    if (main.parent_mac) main = q.device.get(main.parent_mac);
+    const other = byCodeOrMac(req.body?.code);
+    if (!other || !mine(req, other)) return res.status(404).json({ error: 'No device with that code. Open the app on the other TV and read its code.' });
+    if (other.mac === main.mac) return res.status(400).json({ error: 'That is this device.' });
+    if (other.parent_mac === main.mac) return res.status(400).json({ error: 'Already linked.' });
+    db.transaction(() => {
+      // Its own linked devices move along, so there is only ever one main device.
+      db.prepare('UPDATE devices SET parent_mac = ? WHERE parent_mac = ?').run(main.mac, other.mac);
+      db.prepare('UPDATE devices SET parent_mac = ?, customer_id = COALESCE(customer_id, ?) WHERE mac = ?').run(main.mac, main.customer_id, other.mac);
+    })();
+    log(req, 'Linked device', main.mac, `${other.code} (${other.model || other.mac})`);
+    log(req, 'Linked to device', other.mac, main.code);
+    res.json(deviceOut(q.device.get(other.mac)));
+  });
+  admin.delete('/devices/:mac/links/:other', (req, res) => {
+    const main = findDevice(req, res);
+    if (!main) return;
+    const other = q.device.get(normMac(req.params.other) || '');
+    if (!other || other.parent_mac !== main.mac) return res.status(404).json({ error: 'Not linked.' });
+    // On its own again: it shows the code screen until it is activated.
+    db.prepare("UPDATE devices SET parent_mac = NULL, status = 'inactive', expires_at = NULL WHERE mac = ?").run(other.mac);
+    log(req, 'Unlinked device', main.mac, other.code);
+    log(req, 'Unlinked from device', other.mac, main.code);
+    res.json({ ok: true });
   });
 
   // ---- resellers: claim a new device by the code on its screen ----
@@ -863,9 +962,11 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
     const rows = db.prepare(`SELECT ${templateCols} FROM templates ORDER BY name`).all();
     res.json(req.reseller ? rows.map((t) => ({ id: t.id, name: t.name, type: t.type })) : rows);
   });
+  // A saved server: a name and host (username and password are typed per customer), or an M3U link.
+  const templateFrom = (b) => playlistFrom({ ...b, partial: true });
   admin.post('/templates', (req, res) => {
     try {
-      const v = playlistFrom(req.body || {});
+      const v = templateFrom(req.body || {});
       const r = db.prepare('INSERT INTO templates (name, type, url, server, username, password, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
         .run(v.name, v.type, v.url, v.server, v.username, v.password, Date.now());
       log(req, 'Saved playlist to library', null, v.name);
@@ -876,9 +977,17 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
   });
   admin.put('/templates/:id', (req, res) => {
     try {
-      const v = playlistFrom(req.body || {});
-      db.prepare('UPDATE templates SET name = ?, type = ?, url = ?, server = ?, username = ?, password = ? WHERE id = ?')
-        .run(v.name, v.type, v.url, v.server, v.username, v.password, +req.params.id);
+      const v = templateFrom(req.body || {});
+      db.transaction(() => {
+        db.prepare('UPDATE templates SET name = ?, type = ?, url = ?, server = ?, username = ?, password = ? WHERE id = ?')
+          .run(v.name, v.type, v.url, v.server, v.username, v.password, +req.params.id);
+        // A new host or name reaches every customer on this server; their own logins stay.
+        if (v.type === 'XTREAM') {
+          db.prepare("UPDATE playlists SET name = ?, server = ?, updated_at = ? WHERE template_id = ? AND type = 'XTREAM'").run(v.name, v.server, Date.now(), +req.params.id);
+        } else {
+          db.prepare("UPDATE playlists SET name = ?, url = ?, updated_at = ? WHERE template_id = ? AND type = 'M3U'").run(v.name, v.url, Date.now(), +req.params.id);
+        }
+      })();
       log(req, 'Edited library playlist', null, v.name);
       res.json({ ok: true });
     } catch (e) {
@@ -900,7 +1009,8 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
       if (v.server && !/^https?:\/\//i.test(v.server)) v.server = 'http://' + v.server;
       v.username = str(b.username, 200);
       v.password = str(b.password, 200);
-      if (!httpUrl(v.server) || !v.username || !v.password) throw new Error('Fill in the server, username and password.');
+      if (!httpUrl(v.server)) throw new Error('Fill in the server address, like http://line.example.com:8080');
+      if (!b.partial && (!v.username || !v.password)) throw new Error('Fill in the username and password.');
     } else {
       v.url = str(b.url, 2000);
       if (!httpUrl(v.url)) throw new Error('The M3U link must start with http:// or https://');
@@ -953,6 +1063,23 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
     const b = req.body || {};
     const title = str(b.title, 80);
     if (!title) return res.status(400).json({ error: 'Give the message a title.' });
+    if (Array.isArray(b.macs)) {
+      const macs = [...new Set(b.macs.map(normMac).filter(Boolean))].map((m) => q.device.get(m)).filter((d) => d && mine(req, d));
+      if (!macs.length) return res.status(400).json({ error: 'Choose at least one device.' });
+      const ins = db.prepare('INSERT INTO messages (mac, title, body, created_at, expires_at) VALUES (?, ?, ?, ?, ?)');
+      const now = Date.now();
+      db.transaction(() => {
+        for (const d of macs) {
+          ins.run(d.mac, title, str(b.body, 1000), now, +b.expires || null);
+          // Its linked TVs get it too.
+          for (const l of db.prepare('SELECT mac FROM devices WHERE parent_mac = ?').all(d.mac)) {
+            if (!macs.some((x) => x.mac === l.mac)) ins.run(l.mac, title, str(b.body, 1000), now, +b.expires || null);
+          }
+        }
+      })();
+      log(req, `Sent message to ${macs.length} ${macs.length === 1 ? 'device' : 'devices'}`, null, title);
+      return res.json({ ok: true, sent: macs.length });
+    }
     let mac = null;
     if (b.mac) {
       mac = normMac(b.mac);

@@ -93,9 +93,10 @@ fun ActivationScreen(s: Panel.Status) {
     AutoFocus(focus)
     val state = s.lockState
     val renew = state == "expired"
-    val title = when (state) {
-        "blocked" -> "Device Blocked"
-        "expired" -> "Renew Your Subscription"
+    val title = when {
+        state == "blocked" -> "Device Blocked"
+        s.trialOver -> "Free Trial Expired"
+        state == "expired" -> "Subscription Expired"
         else -> "Activate Your Device"
     }
     val refresh = {
@@ -156,12 +157,26 @@ private fun ActivationContent(
     focus: FocusRequester,
     refresh: () -> Unit,
 ) {
-    Image(painterResource(R.drawable.vip_logo), contentDescription = "VIP Player", modifier = Modifier.height(72.dp))
+    // A smaller logo makes room for the "ended" line, so the screen still fits without scrolling.
+    Image(painterResource(R.drawable.vip_logo), contentDescription = "VIP Player", modifier = Modifier.height(if (renew) 54.dp else 72.dp))
     Spacer(Modifier.height(4.dp))
     Text(title, fontSize = if (portrait) 26.sp else 32.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, textAlign = TextAlign.Center, maxLines = 1)
     Spacer(Modifier.height(8.dp))
     GlowLine(Modifier.width(if (portrait) 300.dp else 560.dp))
-    Spacer(Modifier.height(16.dp))
+    if (renew) {
+        Spacer(Modifier.height(6.dp))
+        Text(
+            if (s.trialOver) "Your free trial has ended. Contact your provider to get a subscription."
+            else "Your subscription has ended. Contact your provider to renew it.",
+            fontSize = 15.sp,
+            color = Color(0xFFE9E3D2),
+            textAlign = TextAlign.Center,
+            maxLines = if (portrait) 2 else 1,
+        )
+        Spacer(Modifier.height(6.dp))
+    } else {
+        Spacer(Modifier.height(16.dp))
+    }
 
     if (state == "blocked") {
         InfoCard(Icons.Outlined.Block, "Contact your provider to use VIP Player on this device.", s, Modifier.width(if (portrait) 380.dp else 560.dp))
@@ -171,7 +186,7 @@ private fun ActivationContent(
                 Icon(if (renew) Icons.Outlined.Timer else Icons.Outlined.Tv, null, tint = Gold, modifier = Modifier.size(40.dp))
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    if (renew) "Share this code to renew" else "Share Code with Your Provider",
+                    if (s.trialOver) "Share this code to subscribe" else if (renew) "Share this code to renew" else "Share Code with Your Provider",
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
                     textAlign = TextAlign.Center,

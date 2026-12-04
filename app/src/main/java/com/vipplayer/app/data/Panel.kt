@@ -50,10 +50,14 @@ object Panel {
         val messages: List<Message>,
         val update: Update?,
         val checkedAt: Long,
+        /** The time that ran out was a free trial. */
+        val wasTrial: Boolean = false,
     ) {
         /** Locked by the panel, or the cached expiry has passed while offline. */
         val isLocked: Boolean get() = locked || (expires != null && expires < System.currentTimeMillis())
         val lockState: String get() = if (!locked && isLocked) "expired" else state
+        /** A free trial that has ended: the TV asks the customer to get a subscription. */
+        val trialOver: Boolean get() = lockState == "expired" && (state == "trial" || wasTrial)
     }
 
     private const val PLAYLIST_PREFIX = "panel_"
@@ -137,7 +141,9 @@ object Panel {
                 val j = hello()
                 val s = parse(j)
                 prefs.edit().putString("last", j.toString()).apply()
-                val changed = applyPlaylists(j.optJSONArray("playlists") ?: JSONArray())
+                // A locked device gets no playlists from the panel. Keep the ones on the TV (the activation
+                // screen covers them) so favorites and history are still there after a renewal.
+                val changed = if (s.locked) false else applyPlaylists(j.optJSONArray("playlists") ?: JSONArray())
                 withContext(Dispatchers.Main) {
                     status = s
                     lastError = null
@@ -198,6 +204,7 @@ object Panel {
                 Update(it.optInt("versionCode"), it.optString("versionName"), it.optString("apk"), it.optString("notes"), it.optBoolean("force"))
             },
             checkedAt = System.currentTimeMillis(),
+            wasTrial = j.optBoolean("trial"),
         )
     }
 
@@ -216,23 +223,57 @@ object Panel {
                 password = o.optString("password"),
             )
         }
+        val ids = wanted.map { it.id }.toSet()
+        // Playlists the panel took away; a new one of the same kind takes over their favorites and history.
+        val leaving = existing.values.filter { it.id !in ids }.toMutableList()
         var changed = false
         for (p in wanted) {
             val old = existing[p.id]
             val sameLogin = old != null && old.type == p.type && old.url == p.url && old.server == p.server &&
                 old.username == p.username && old.password == p.password
             if (sameLogin && old!!.name == p.name) continue
-            // A new login means new lists: drop the old cache.
-            if (old != null && !sameLogin) Store.delete(old.id)
-            Store.upsert(if (sameLogin) p.copy(updatedAt = old!!.updatedAt, channelCount = old.channelCount) else p)
+            if (old == null) {
+                Store.upsert(p)
+                val prev = leaving.firstOrNull { it.type == p.type && sameHost(it, p) } ?: leaving.firstOrNull { it.type == p.type }
+                if (prev != null) {
+                    Store.carryOver(prev.id, p.id, linkMapper(prev, p))
+                    leaving.remove(prev)
+                }
+            } else if (!sameLogin) {
+                // A new login means new lists, but the customer keeps favorites and history.
+                Store.dropLists(old.id)
+                Store.carryOver(old.id, old.id, linkMapper(old, p))
+                Store.upsert(p)
+            } else {
+                Store.upsert(p.copy(updatedAt = old.updatedAt, channelCount = old.channelCount))
+            }
             changed = true
         }
-        val ids = wanted.map { it.id }.toSet()
         for (id in existing.keys - ids) {
             Store.delete(id)
             changed = true
         }
         return changed
+    }
+
+    private fun host(s: String) = runCatching { java.net.URI(s.trim()).host?.lowercase() }.getOrNull() ?: s.trim().lowercase()
+
+    private fun sameHost(a: Playlist, b: Playlist) =
+        if (a.type == PlaylistType.XTREAM) host(a.server) == host(b.server) else host(a.url) == host(b.url)
+
+    /** Rewrites a saved stream link from the old login to the new one (Xtream links hold the username and password). */
+    private fun linkMapper(old: Playlist, new: Playlist): (String) -> String {
+        if (old.type != PlaylistType.XTREAM || new.type != PlaylistType.XTREAM) return { it }
+        val oldBase = old.server.trimEnd('/')
+        val newBase = new.server.trimEnd('/')
+        val oldLogin = "/${old.username}/${old.password}/"
+        val newLogin = "/${new.username}/${new.password}/"
+        return { link ->
+            var l = link
+            if (oldBase.isNotEmpty() && l.startsWith(oldBase)) l = newBase + l.removePrefix(oldBase)
+            if (old.username.isNotEmpty()) l = l.replace(oldLogin, newLogin)
+            l
+        }
     }
 
     /** The code as "824 619". */
@@ -243,7 +284,7 @@ object Panel {
      * or just the message when no WhatsApp number is set.
      */
     fun contactLink(s: Status, renew: Boolean): String {
-        val text = (if (renew) "Hi, I want to renew VIP Player." else "Hi, please activate VIP Player.") +
+        val text = (if (s.trialOver) "Hi, my VIP Player free trial ended. I want a subscription." else if (renew) "Hi, I want to renew VIP Player." else "Hi, please activate VIP Player.") +
             " Code: ${prettyCode(s.code)} · MAC: $mac"
         return if (s.whatsapp.isNotEmpty()) {
             "https://wa.me/${s.whatsapp}?text=" + java.net.URLEncoder.encode(text, "UTF-8").replace("+", "%20")

@@ -63,6 +63,45 @@ object Store {
         save(l)
     }
 
+    /** Forgets the downloaded lists of a playlist (they are fetched again) but keeps favorites, history and positions. */
+    @Synchronized
+    fun dropLists(id: String) {
+        Section.entries.forEach {
+            memory.remove(key(id, it))
+            file(id, it).delete()
+        }
+    }
+
+    /**
+     * Copies favorites, history, positions and last categories from one playlist to another, passing each
+     * stream link through [map] (a new login changes the links). [from] and [to] may be the same playlist.
+     */
+    @Synchronized
+    fun carryOver(from: String, to: String, map: (String) -> String) {
+        val e = prefs.edit()
+        val fav = favorites(from).map(map).toSet()
+        if (fav.isNotEmpty()) e.putStringSet("fav_$to", if (from == to) fav else fav + favorites(to))
+        val rec = recent(from).map(map)
+        if (rec.isNotEmpty()) {
+            val a = JSONArray()
+            (rec + if (from == to) emptyList() else recent(to)).distinct().take(30).forEach { a.put(it) }
+            e.putString("recent_$to", a.toString())
+        }
+        val pos = positions(from)
+        if (pos.length() > 0) {
+            val n = if (from == to) JSONObject() else JSONObject(positions(to).toString())
+            pos.keys().forEach { k -> n.put(map(k), pos.get(k)) }
+            e.putString("pos_$to", n.toString())
+            posCache.remove(to)
+        }
+        if (from != to) {
+            Section.entries.forEach { s ->
+                prefs.getString("lastcat_${from}_${s.name}", null)?.let { e.putString("lastcat_${to}_${s.name}", it) }
+            }
+        }
+        e.apply()
+    }
+
     @Synchronized
     fun delete(id: String) {
         save(playlists().filter { it.id != id })
