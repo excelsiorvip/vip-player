@@ -134,6 +134,11 @@ const MIGRATIONS = [
   );
   CREATE INDEX credit_log_reseller ON credit_log(reseller_id, at);
   `,
+  // 6: linked devices. A device with a parent_mac uses that device's subscription and playlists.
+  `
+  ALTER TABLE devices ADD COLUMN parent_mac TEXT REFERENCES devices(mac) ON DELETE SET NULL ON UPDATE CASCADE;
+  CREATE INDEX devices_parent ON devices(parent_mac);
+  `,
 ];
 
 // Data moves that go with a schema version.

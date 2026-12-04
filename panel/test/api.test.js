@@ -399,3 +399,79 @@ test('reseller accounts: own devices only, credits, limited rights', async () =>
     server.close();
   }
 });
+
+test('one-step activation, saved servers, linked devices, bulk messages', async () => {
+  const { server, call } = await start();
+  try {
+    await call('/admin/api/login', 'POST', { password: 'secret-pass' });
+    await call('/admin/api/settings', 'PUT', { newDevices: 'locked' });
+    // A saved server is just a name and a host.
+    const vip = (await call('/admin/api/templates', 'POST', { type: 'XTREAM', name: 'VIP', server: 'line.vip.tv:8080' })).body.id;
+    assert.ok(vip);
+    const a = (await call('/api/v1/hello', 'POST', hello('BB:00:00:00:00:01'))).body;
+    const b = (await call('/api/v1/hello', 'POST', hello('BB:00:00:00:00:02'))).body;
+    assert.equal(a.locked, true);
+
+    // Activate with the customer's login: no end date.
+    let r = await call('/admin/api/devices/BB:00:00:00:00:01/activate', 'POST', { kind: 'active', playlist: { templateId: vip, username: 'ahmed', password: 'p1' } });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.state, 'active');
+    assert.equal(r.body.expires, null);
+    let h = (await call('/api/v1/hello', 'POST', hello('BB:00:00:00:00:01'))).body;
+    assert.equal(h.playlists.length, 1);
+    const pid = h.playlists[0].id;
+    assert.deepEqual([h.playlists[0].server, h.playlists[0].username, h.playlists[0].password], ['http://line.vip.tv:8080', 'ahmed', 'p1']);
+
+    // A new login updates the same playlist (the TV keeps favorites).
+    await call('/admin/api/devices/BB:00:00:00:00:01/activate', 'POST', { kind: 'active', playlist: { templateId: vip, username: 'ahmed', password: 'p2' } });
+    h = (await call('/api/v1/hello', 'POST', hello('BB:00:00:00:00:01'))).body;
+    assert.equal(h.playlists.length, 1);
+    assert.equal(h.playlists[0].id, pid);
+    assert.equal(h.playlists[0].password, 'p2');
+    // Changing the saved host reaches the customer.
+    await call(`/admin/api/templates/${vip}`, 'PUT', { type: 'XTREAM', name: 'VIP', server: 'http://new.vip.tv' });
+    h = (await call('/api/v1/hello', 'POST', hello('BB:00:00:00:00:01'))).body;
+    assert.equal(h.playlists[0].server, 'http://new.vip.tv');
+    assert.equal(h.playlists[0].username, 'ahmed');
+
+    // Linked: the second TV uses the first one's subscription.
+    r = await call('/admin/api/devices/BB:00:00:00:00:01/links', 'POST', { code: b.code });
+    assert.equal(r.status, 200);
+    h = (await call('/api/v1/hello', 'POST', hello('BB:00:00:00:00:02'))).body;
+    assert.equal(h.locked, false);
+    assert.equal(h.playlists[0].username, 'ahmed');
+    assert.equal((await call('/admin/api/devices/BB:00:00:00:00:01')).body.links.length, 1);
+    assert.equal((await call('/admin/api/devices/BB:00:00:00:00:02/activate', 'POST', { kind: 'active' })).status, 400);
+
+    // Expire: both TVs lock.
+    r = await call('/admin/api/devices/BB:00:00:00:00:01/activate', 'POST', { kind: 'expire' });
+    assert.equal(r.body.state, 'expired');
+    h = (await call('/api/v1/hello', 'POST', hello('BB:00:00:00:00:02'))).body;
+    assert.equal(h.state, 'expired');
+    assert.equal(h.trial, false);
+
+    // A trial that ended says so.
+    const c = (await call('/api/v1/hello', 'POST', hello('BB:00:00:00:00:03'))).body;
+    await call('/admin/api/devices/BB:00:00:00:00:03/activate', 'POST', { kind: 'trial', days: 1 });
+    await call('/admin/api/devices/BB:00:00:00:00:03/activate', 'POST', { kind: 'expire' });
+    h = (await call('/api/v1/hello', 'POST', hello('BB:00:00:00:00:03'))).body;
+    assert.equal(h.state, 'expired');
+    assert.equal(h.trial, true);
+    void c;
+
+    // Bulk message to chosen devices (and their linked TVs).
+    r = await call('/admin/api/messages', 'POST', { macs: ['BB:00:00:00:00:01', 'BB:00:00:00:00:03'], title: 'Renew soon' });
+    assert.equal(r.body.sent, 2);
+    for (const m of ['BB:00:00:00:00:01', 'BB:00:00:00:00:02', 'BB:00:00:00:00:03']) {
+      h = (await call('/api/v1/hello', 'POST', hello(m))).body;
+      assert.ok(h.messages.some((x) => x.title === 'Renew soon'), m);
+    }
+
+    // Unlink: the second TV shows its code again.
+    assert.equal((await call('/admin/api/devices/BB:00:00:00:00:01/links/BB:00:00:00:00:02', 'DELETE')).status, 200);
+    h = (await call('/api/v1/hello', 'POST', hello('BB:00:00:00:00:02'))).body;
+    assert.equal(h.state, 'inactive');
+  } finally {
+    server.close();
+  }
+});

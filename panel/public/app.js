@@ -137,7 +137,7 @@ function renderLogin(err = '', pending = null, asReseller = sessionStorage.getIt
     ${err ? `<div class="err">${esc(err)}</div>` : ''}
     <button class="primary" type="submit">${pending ? 'Verify' : 'Sign in'}</button>
     ${pending ? '<button type="button" class="ghost" id="back">Back</button>'
-      : `<a href="#" id="rstoggle" class="small dim" style="text-align:center">${asReseller ? 'Admin sign-in' : 'Reseller sign-in'}</a>`}
+      : ''}
   </form></div>`;
   document.getElementById('back')?.addEventListener('click', () => renderLogin());
   document.getElementById('rstoggle')?.addEventListener('click', (e) => {
@@ -175,8 +175,7 @@ function shell(active, body) {
         ${isReseller() ? `
         ${link('activity', 'Activity')}
         ${link('account', `Credits <span class="count">${ME.credits}</span>`)}` : `
-        ${link('resellers', 'Resellers')}
-        ${link('library', 'Playlists')}
+        ${link('library', 'Servers')}
         ${link('offers', 'Offers')}
         ${link('messages', 'Messages')}
         ${link('update', 'App update')}
@@ -205,8 +204,7 @@ async function route() {
     ME = await api('/me');
     if (isReseller() && ADMIN_PAGES.includes(page)) return await pageDevices();
     switch (page) {
-      case 'resellers': return await pageResellers();
-      case 'reseller': return await pageReseller(+arg);
+
       case 'account': return await pageAccount();
       case 'device': return await pageDevice(decodeURIComponent(arg || ''));
       case 'offers': return await pageOffers();
@@ -295,7 +293,7 @@ function pendingCards(list, s) {
         <div class="dim small">${esc(d.model) || 'Unknown device'} · ${ago(d.created)}</div>
         <div class="row">
           <button data-ptrial="${s.defaultTrialDays}">Trial ${s.defaultTrialDays} ${s.defaultTrialDays === 1 ? 'day' : 'days'}</button>
-          <button class="primary" data-pact="${s.defaultMonths}">Activate ${s.defaultMonths} mo</button>
+          <a class="btn primary" href="#/device/${encodeURIComponent(d.mac)}">Activate</a>
         </div>
         <label class="check small"><input type="checkbox" data-wa checked> Then reply on WhatsApp</label>
       </div>`).join('')}
@@ -319,7 +317,7 @@ function bindPending(root) {
       }
     };
     c.querySelector('[data-ptrial]').onclick = (e) => go({ kind: 'trial', days: +e.target.dataset.ptrial });
-    c.querySelector('[data-pact]').onclick = (e) => go({ kind: 'active', months: +e.target.dataset.pact });
+
   });
 }
 
@@ -364,9 +362,9 @@ async function pageDevices() {
       <div class="chips" id="chips">${DEV_FILTERS.map(([k, v]) => `<button data-f="${k}" class="${f === k ? 'on' : ''}">${v}</button>`).join('')}</div>
       <div class="bulk" id="bulk" hidden>
         <b id="bulkn"></b>
-        <button class="xs" data-bulk="extend" data-m="1">+1 month</button>
-        <button class="xs" data-bulk="extend" data-m="3">+3 months</button>
-        <button class="xs" data-bulk="extend" data-m="12">+12 months</button>
+        <button class="xs" data-bulk="activate">Activate</button>
+        <button class="xs" data-bulk="expire">Expire</button>
+        <button class="xs" id="bulkmsg">Send message</button>
         <button class="xs" data-bulk="block">Block</button>
         <button class="xs" data-bulk="unblock">Unblock</button>
         ${isReseller() ? '' : '<button class="xs danger" data-bulk="delete">Delete</button>'}
@@ -391,6 +389,7 @@ async function pageDevices() {
     for (const d of lastList) if (e.target.checked) selected.add(d.mac); else selected.delete(d.mac);
     draw();
   };
+  document.getElementById('bulkmsg').onclick = () => messageDialog(null, [...selected]);
   document.getElementById('bulkclear').onclick = () => {
     selected.clear();
     draw();
@@ -399,7 +398,7 @@ async function pageDevices() {
     const action = b.dataset.bulk;
     const n = selected.size;
     if (action === 'delete' && !confirm(`Delete ${n} ${n === 1 ? "device" : "devices"}? Their playlists are removed.`)) return;
-    if (action === 'extend' && !creditsOk(+b.dataset.m, n)) return;
+    if (action === 'expire' && !confirm(`Expire ${n} ${n === 1 ? 'device' : 'devices'} now?`)) return;
     if (action === 'block' && !confirm(`Block ${n} ${n === 1 ? "device" : "devices"}?`)) return;
     try {
       const r = await api('/devices/bulk', { method: 'POST', body: { macs: [...selected], action, months: +b.dataset.m || undefined } });
@@ -425,13 +424,15 @@ async function pageDevices() {
           <td class="sel" data-l=""><input type="checkbox" data-sel ${selected.has(d.mac) ? 'checked' : ''}></td>
           <td class="mono code" data-l="Code">${esc(fmtCode(d.code))}</td>
           <td class="mono small" data-l="MAC">${esc(d.mac)}</td>
-          <td data-l="Customer">${esc(d.customerName) || '<span class="dim">No name</span>'}${d.phone ? `<div class="dim small">+${esc(d.phone)}</div>` : ''}${d.reseller && !isReseller() ? `<div class="small rs">via ${esc(d.reseller)}</div>` : ''}</td>
+          <td data-l="Customer">${esc(d.customerName) || '<span class="dim">No name</span>'}${d.phone ? `<div class="dim small">+${esc(d.phone)}</div>` : ''}${d.parentMac ? '<div class="small rs">linked</div>' : ''}</td>
           <td class="small" data-l="Device">${esc(d.model) || '<span class="dim">Not seen yet</span>'}${d.version ? `<div class="dim">v${esc(d.version)}</div>` : ''}</td>
           <td class="small" data-l="Last online">${ago(d.lastSeen)}</td>
           <td data-l="Expires">${fmtDate(d.expires)}</td>
           <td data-l="Status">${pill(d.state)}</td>
           <td class="acts" data-l="">
-            ${d.state === 'blocked' ? '' : [1, 3, 12].map((m) => `<button class="xs" data-ext="${m}" title="Add ${m} ${m === 1 ? 'month' : 'months'}${isReseller() ? ` (${m} ${m === 1 ? 'credit' : 'credits'})` : ''}">+${m}m</button>`).join('')}
+            ${d.state === 'blocked' || d.parentMac ? '' : d.state === 'active' || d.state === 'trial'
+              ? '<button class="xs" data-ext="expire" title="End the subscription now">Expire</button>'
+              : d.state === 'expired' ? '<button class="xs" data-ext="active" title="Activate again with the same playlist">Activate</button>' : ''}
             ${remind ? `<a class="btn xs wa" target="_blank" rel="noopener" href="${esc(waLink(d.phone, reminderText(d)))}" title="Send a renewal reminder on WhatsApp">WhatsApp</a>` : ''}
           </td></tr>`;
       }).join('')
@@ -449,11 +450,12 @@ async function pageDevices() {
     rows.querySelectorAll('[data-ext]').forEach((b) => (b.onclick = async (e) => {
       e.stopPropagation();
       const mac = b.closest('tr').dataset.mac;
-      if (!creditsOk(+b.dataset.ext)) return;
+      const kind = b.dataset.ext;
+      if (kind === 'expire' && !confirm('Expire this subscription now?')) return;
       b.disabled = true;
       try {
-        const d = await api('/devices/' + encodeURIComponent(mac) + '/activate', { method: 'POST', body: { kind: 'active', months: +b.dataset.ext } });
-        toast(`${fmtCode(d.code)} active until ${fmtDate(d.expires)}.`);
+        const d = await api('/devices/' + encodeURIComponent(mac) + '/activate', { method: 'POST', body: { kind } });
+        toast(`${fmtCode(d.code)} ${kind === 'expire' ? 'expired' : 'active'}.`);
         route();
       } catch (ex) {
         b.disabled = false;
@@ -516,31 +518,64 @@ function claimDialog() {
 }
 
 async function pageDevice(mac) {
-  const rs = isReseller();
-  const [d, s, templates, resellers] = await Promise.all([api('/devices/' + encodeURIComponent(mac)), api('/settings'), api('/templates'), rs ? [] : api('/resellers')]);
-  const canTrial = !rs || (d.status === 'inactive' && !d.expires);
-  const cost = (n) => (rs ? `<small>${n * (s.creditsPerMonth || 1)} cr</small>` : '');
-  const hasExpiry = d.expires && (d.state === 'active' || d.state === 'trial');
+  const [d, s, servers] = await Promise.all([api('/devices/' + encodeURIComponent(mac)), api('/settings'), api('/templates')]);
+  const dev = (m) => '/devices/' + encodeURIComponent(m);
+  const live = d.state === 'active' || d.state === 'trial';
+  const cur = d.playlists[0];
+  // Which saved server (or M3U link) the subscription uses now.
+  const curServer = cur?.template_id ?? (cur ? '' : s.defaultTemplate ?? servers[0]?.id ?? '');
+  const statusLine = d.state === 'active' ? (d.expires ? `Active until ${fmtDate(d.expires)}` : 'Active')
+    : d.state === 'trial' ? `Free trial until ${fmtDate(d.expires)}`
+    : d.state === 'expired' ? 'Expired' : d.state === 'blocked' ? 'Blocked' : 'Not activated';
+
+  const linked = d.parent ? `
+      <div class="card stack quick">
+        <h2>Linked device</h2>
+        <div>This TV uses the subscription and playlists of
+          <a class="mono" href="#/device/${encodeURIComponent(d.parent.mac)}" style="font-weight:700">${esc(fmtCode(d.parent.code))}</a>
+          ${d.parent.name ? esc(d.parent.name) : ''}. Activate, expire or change the playlist there.</div>
+        <div class="row"><a class="btn primary" href="#/device/${encodeURIComponent(d.parent.mac)}">Open the main device</a>
+          <button class="danger ghost" id="unlinkme">Unlink</button></div>
+      </div>` : '';
+
+  const sub = d.parent ? '' : `
+      <form class="card stack quick" id="sub">
+        <div class="row"><h2 style="flex:1">Subscription</h2><span class="dim small">${statusLine}</span></div>
+        <label>Server
+          <select name="src">
+            ${servers.map((t) => `<option value="${t.id}" data-type="${t.type}" ${String(curServer) === String(t.id) ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}
+            <option value="m3u" ${cur && !cur.template_id && cur.type === 'M3U' ? 'selected' : ''}>M3U link</option>
+            ${cur && !cur.template_id && cur.type === 'XTREAM' ? '<option value="custom" selected>Other server (typed in)</option>' : ''}
+          </select>
+        </label>
+        ${servers.length ? '' : '<div class="dim small">Save your server once under <a href="#/library">Servers</a> (for example VIP and its host), then you only type the username and password here.</div>'}
+        <div class="grid2" data-src="login">
+          <label>Username<input name="username" autocomplete="off" value="${esc(cur?.type === 'XTREAM' ? cur.username : '')}"></label>
+          <label>Password<input name="password" autocomplete="off" value="${esc(cur?.type === 'XTREAM' ? cur.password : '')}"></label>
+        </div>
+        <label data-src="m3u">M3U link<input name="url" placeholder="http://…/get.php?username=…&password=…&type=m3u_plus" value="${esc(cur?.type === 'M3U' && !cur.template_id ? cur.url : '')}"></label>
+        <div class="row">
+          <button class="primary" type="submit">${live ? 'Save' : 'Activate'}</button>
+          ${live ? '<button type="button" class="danger" id="expire">Expire</button>' : ''}
+          ${d.state === 'inactive' ? `<button type="button" id="trial">Free trial ${s.defaultTrialDays} ${s.defaultTrialDays === 1 ? 'day' : 'days'}</button>` : ''}
+        </div>
+        <div class="dim small">The TV opens by itself within a few seconds, or when the customer presses Refresh.</div>
+      </form>`;
+
   shell('devices', `
     <div class="head"><a href="#/devices" class="btn ghost">‹ Devices</a>
       <div class="grow"><h1 class="mono">${esc(fmtCode(d.code))}</h1><div class="dim small mono">MAC ${esc(d.mac)}</div></div>${pill(d.state)}</div>
     <div class="stack">
-      <div class="card stack quick">
-        <div class="row"><h2 style="flex:1">${d.state === 'active' ? 'Renew' : 'Activate'}</h2>
-          ${hasExpiry ? `<span class="dim small">${d.state === 'trial' ? 'Trial ends' : 'Active until'} ${fmtDate(d.expires)}</span>` : ''}</div>
-        <label>Playlist to add
-          <select id="tpl">
-            <option value="">${d.playlists.length ? 'Keep the current playlists' : 'No playlist'}</option>
-            ${templates.map((t) => `<option value="${t.id}" ${s.defaultTemplate === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}
-          </select>
-        </label>
-        ${templates.length ? '' : '<div class="dim small">Save playlists you give to many customers under <a href="#/library">Playlists</a> to pick them here.</div>'}
-        ${rs ? `<div class="dim small">You have ${ME.credits} ${ME.credits === 1 ? 'credit' : 'credits'}. One month costs ${s.creditsPerMonth || 1}.${canTrial ? ' A free trial is possible once, before the first activation.' : ''}</div>` : ''}
-        <div class="row" ${canTrial ? '' : 'hidden'}><span class="dim small qlabel">Start trial</span>
-          ${[1, 3, 7].map((n) => `<button data-trial="${n}" class="${s.defaultTrialDays === n ? 'primary' : ''}">${n} ${n === 1 ? 'day' : 'days'}</button>`).join('')}</div>
-        <div class="row"><span class="dim small qlabel">${d.state === 'active' ? 'Renew' : 'Activate'}</span>
-          ${[1, 3, 6, 12].map((n) => `<button data-act="${n}" class="${s.defaultMonths === n ? 'primary' : ''}">${n} ${n === 1 ? 'month' : 'months'}${cost(n)}</button>`).join('')}</div>
-      </div>
+      ${linked}${sub}
+      ${d.parent ? '' : `<div class="card stack">
+        <div class="row"><h2 style="flex:1">Linked devices</h2></div>
+        <div class="dim small">Other TVs of the same customer. They use this subscription and playlist, so you set it up once.</div>
+        ${d.links.length ? `<table class="table"><tbody>${d.links.map((l) => `
+          <tr><td class="mono code"><a href="#/device/${encodeURIComponent(l.mac)}" style="color:inherit;text-decoration:none">${esc(fmtCode(l.code))}</a></td>
+          <td class="small">${esc(l.name || l.model || '')}<div class="dim">${ago(l.lastSeen)}</div></td>
+          <td style="text-align:right"><button class="danger ghost xs" data-unlink="${esc(l.mac)}">Unlink</button></td></tr>`).join('')}</tbody></table>` : ''}
+        <form class="row" id="link"><input name="code" class="mono" placeholder="Code of the other TV, e.g. 395 587" autocomplete="off" required style="flex:1;min-width:180px"><button type="submit">Link</button></form>
+      </div>`}
       <div class="card stack">
         <div class="row"><h2 style="flex:1">Customer</h2>
           <button id="cust">${d.customer ? 'Change' : 'Link to a customer'}</button></div>
@@ -548,48 +583,7 @@ async function pageDevice(mac) {
             <a href="#/customer/${d.customer.id}" style="font-size:17px;font-weight:600">${esc(d.customer.name || 'No name')}</a>
             ${d.customer.phone ? `<span class="dim">+${esc(d.customer.phone)}</span>` : ''}
             ${d.customer.phone ? `<a class="btn xs wa" target="_blank" rel="noopener" href="${esc(waLink(d.customer.phone, ''))}">WhatsApp</a>` : ''}
-          </div>` : '<div class="dim">Link this device to a customer to keep their phone number and see all their devices together.</div>'}
-      </div>
-      <div class="card"><div class="stats" style="margin:0">
-        <div><span class="dim small">Device</span><div>${esc(d.model) || '—'}</div></div>
-        <div><span class="dim small">App version</span><div>${esc(d.version) || '—'}</div></div>
-        <div><span class="dim small">Last online</span><div>${ago(d.lastSeen)}</div></div>
-        <div><span class="dim small">IP address</span><div class="mono small">${esc(d.ip) || '—'}</div></div>
-      </div></div>
-
-      <form class="card stack" id="info">
-        <h2>Subscription</h2>
-        <div class="grid2">
-          <label>Device name (optional, e.g. Living room)<input name="name" value="${esc(d.name)}"></label>
-          ${rs ? '' : `<label>Status
-            <select name="status">
-              <option value="active" ${d.status === 'active' ? 'selected' : ''}>Active</option>
-              <option value="trial" ${d.status === 'trial' ? 'selected' : ''}>Trial</option>
-              <option value="inactive" ${d.status === 'inactive' ? 'selected' : ''}>Not activated (locked)</option>
-              <option value="blocked" ${d.status === 'blocked' ? 'selected' : ''}>Blocked</option>
-            </select>
-          </label>
-          <label>Expires on (empty = never)<input type="date" name="expires" value="${toInputDate(d.expires)}"></label>
-          <label>Activate or extend
-            <div class="row">${[1, 3, 6, 12].map((m) => `<button type="button" data-ext="${m}">+${m} mo</button>`).join('')}</div>
-          </label>
-          ${resellers.length ? `<label>Belongs to
-            <select name="resellerId"><option value="">You (no reseller)</option>
-              ${resellers.map((r) => `<option value="${r.id}" ${d.resellerId === r.id ? 'selected' : ''}>${esc(r.name || r.username)}</option>`).join('')}</select></label>` : ''}`}
-        </div>
-        <label>Notes (only you see these)<textarea name="notes">${esc(d.notes)}</textarea></label>
-        <div class="row"><button class="primary" type="submit">Save changes</button>
-          ${d.state !== 'blocked' && d.state !== 'inactive' ? `<a class="btn wa" target="_blank" rel="noopener" href="${esc(waLink(d.phone, reminderText(d)))}">Renewal reminder on WhatsApp</a>` : ''}
-          <span style="flex:1"></span><button type="button" id="move">Move to a new device</button>
-          ${rs ? `<button type="button" class="danger" id="blk">${d.status === 'blocked' ? 'Unblock' : 'Block'}</button>` : '<button type="button" class="danger" id="del">Delete device</button>'}</div>
-      </form>
-
-      <div class="card stack">
-        <div class="row"><h2 style="flex:1">Playlists</h2><button id="addpl">Add playlist</button></div>
-        ${d.playlists.length ? `<table class="table"><tbody>${d.playlists.map((p) => `
-          <tr><td><b>${esc(p.name)}</b><div class="dim small">${p.fromLibrary ? 'From your provider' : p.type === 'XTREAM' ? `Xtream · ${esc(p.server)} · ${esc(p.username)}` : `M3U · ${esc(shorten(p.url))}`}</div></td>
-          <td style="text-align:right;white-space:nowrap">${p.fromLibrary ? '' : `<button data-edit="${p.id}">Edit</button> `}<button class="danger ghost" data-delpl="${p.id}">Remove</button></td></tr>`).join('')}</tbody></table>`
-          : '<div class="dim">No playlists. Add one and it appears in the app without the customer typing anything.</div>'}
+          </div>` : '<div class="dim">Keep the customer\'s name and WhatsApp number.</div>'}
       </div>
 
       <div class="card stack">
@@ -597,59 +591,122 @@ async function pageDevice(mac) {
         ${messageList(d.messages)}
       </div>
 
-      <div class="card stack">
-        <h2>History</h2>
-        ${activityList(d.activity, false)}
-      </div>
+      <details class="card more">
+        <summary><h2>More</h2><span class="dim small">${esc(d.model) || 'Not seen yet'} · ${ago(d.lastSeen)}</span></summary>
+        <div class="stack" style="margin-top:14px">
+          <div class="stats" style="margin:0">
+            <div><span class="dim small">Device</span><div>${esc(d.model) || '—'}</div></div>
+            <div><span class="dim small">App version</span><div>${esc(d.version) || '—'}</div></div>
+            <div><span class="dim small">Last online</span><div>${ago(d.lastSeen)}</div></div>
+            <div><span class="dim small">IP address</span><div class="mono small">${esc(d.ip) || '—'}</div></div>
+          </div>
+          <form class="stack" id="info">
+            <div class="grid2">
+              <label>Device name (optional, e.g. Living room)<input name="name" value="${esc(d.name)}"></label>
+              ${d.parent ? '' : `<label>End date (optional, empty = no end)<input type="date" name="expires" value="${toInputDate(d.state === 'active' ? d.expires : null)}"></label>`}
+            </div>
+            <label>Notes (only you see these)<textarea name="notes">${esc(d.notes)}</textarea></label>
+            <div class="row"><button type="submit">Save</button>
+              ${live && d.expires ? `<a class="btn wa" target="_blank" rel="noopener" href="${esc(waLink(d.phone, reminderText(d)))}">Renewal reminder on WhatsApp</a>` : ''}
+              <span style="flex:1"></span>
+              ${d.parent ? '' : '<button type="button" id="move">Move to a new device</button>'}
+              <button type="button" class="danger ghost" id="blk">${d.status === 'blocked' ? 'Unblock' : 'Block'}</button>
+              <button type="button" class="danger" id="del">Delete device</button></div>
+          </form>
+          ${d.parent ? '' : `<div class="stack">
+            <div class="row"><h3 style="flex:1">All playlists on this device</h3><button id="addpl">Add another playlist</button></div>
+            ${d.playlists.length ? `<table class="table"><tbody>${d.playlists.map((p) => `
+              <tr><td><b>${esc(p.name)}</b><div class="dim small">${p.type === 'XTREAM' ? `Xtream · ${esc(p.server)} · ${esc(p.username)}` : `M3U · ${esc(shorten(p.url))}`}</div></td>
+              <td style="text-align:right;white-space:nowrap"><button data-edit="${p.id}">Edit</button> <button class="danger ghost" data-delpl="${p.id}">Remove</button></td></tr>`).join('')}</tbody></table>`
+              : '<div class="dim">No playlists yet.</div>'}
+          </div>`}
+          <div class="stack"><h3>History</h3>${activityList(d.activity, false)}</div>
+        </div>
+      </details>
     </div>`);
 
-  const quick = async (body) => {
-    const tpl = document.getElementById('tpl').value;
-    if (rs && body.kind === 'active') {
-      const n = body.months * (s.creditsPerMonth || 1);
-      if (!confirm(`Use ${n} ${n === 1 ? 'credit' : 'credits'} for ${body.months} ${body.months === 1 ? 'month' : 'months'}? You have ${ME.credits}.`)) return;
-    }
+  const act = async (body, msg) => {
     try {
-      const r = await api('/devices/' + encodeURIComponent(d.mac) + '/activate', { method: 'POST', body: { ...body, templateId: tpl ? +tpl : null } });
-      toast(`${r.state === 'trial' ? 'Trial started' : 'Active'} until ${fmtDate(r.expires)}. The TV unlocks within a few seconds.`);
+      const r = await api(dev(d.mac) + '/activate', { method: 'POST', body });
+      toast(msg(r));
       route();
     } catch (ex) { toast(ex.message, true); }
   };
-  document.querySelectorAll('[data-trial]').forEach((b) => (b.onclick = () => quick({ kind: 'trial', days: +b.dataset.trial })));
-  document.querySelectorAll('[data-act]').forEach((b) => (b.onclick = () => quick({ kind: 'active', months: +b.dataset.act })));
-
-  const form = document.getElementById('info');
-  form.querySelectorAll('[data-ext]').forEach((b) => (b.onclick = () => {
-    const cur = fromInputDate(form.expires.value);
-    const base = cur && cur > Date.now() ? cur : Date.now();
-    form.expires.value = toInputDate(addMonths(base, +b.dataset.ext));
-    if (form.status.value !== 'blocked') form.status.value = 'active';
-  }));
-  form.onsubmit = async (e) => {
+  const subForm = document.getElementById('sub');
+  if (subForm) {
+    const src = subForm.src;
+    const sync = () => {
+      const opt = src.selectedOptions[0];
+      const m3u = src.value === 'm3u';
+      const templM3u = opt?.dataset.type === 'M3U';
+      subForm.querySelector('[data-src=login]').hidden = m3u || templM3u || src.value === 'custom';
+      subForm.querySelector('[data-src=m3u]').hidden = !m3u;
+    };
+    src.onchange = sync;
+    sync();
+    const playlist = () => {
+      const f = new FormData(subForm);
+      if (f.get('src') === 'm3u') return { type: 'M3U', url: f.get('url').trim(), name: 'VIP' };
+      if (f.get('src') === 'custom' || !f.get('src')) return null;
+      return { templateId: +f.get('src'), username: f.get('username').trim(), password: f.get('password').trim() };
+    };
+    subForm.onsubmit = (e) => {
+      e.preventDefault();
+      act({ kind: 'active', until: d.state === 'active' ? d.expires : undefined, playlist: playlist() },
+        () => (live ? 'Saved. The TV picks it up within a few seconds.' : 'Activated. The TV opens within a few seconds.'));
+    };
+    document.getElementById('expire')?.addEventListener('click', () => {
+      if (!confirm('Expire this subscription now? The TV shows "expired" with your contact.')) return;
+      act({ kind: 'expire' }, () => 'Expired.');
+    });
+    document.getElementById('trial')?.addEventListener('click', () =>
+      act({ kind: 'trial', days: s.defaultTrialDays, playlist: playlist() }, (r) => `Free trial until ${fmtDate(r.expires)}.`));
+  }
+  document.getElementById('link')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const f = new FormData(form);
     try {
-      const body = rs ? { name: f.get('name'), notes: f.get('notes') }
-        : { name: f.get('name'), status: f.get('status'), expires: fromInputDate(f.get('expires')), notes: f.get('notes'), ...(f.has('resellerId') ? { resellerId: +f.get('resellerId') || null } : {}) };
-      await api('/devices/' + encodeURIComponent(d.mac), { method: 'PATCH', body });
-      toast('Saved. The device picks it up the next time it opens or within 30 minutes.');
-      route();
-    } catch (ex) { toast(ex.message, true); }
-  };
-  document.getElementById('blk')?.addEventListener('click', async () => {
-    const block = d.status !== 'blocked';
-    if (block && !confirm('Block this device? The TV shows the blocked screen until you unblock it.')) return;
-    try {
-      await api('/devices/' + encodeURIComponent(d.mac), { method: 'PATCH', body: { status: block ? 'blocked' : 'active' } });
+      const l = await api(dev(d.mac) + '/links', { method: 'POST', body: { code: new FormData(e.target).get('code') } });
+      toast(`${fmtCode(l.code)} linked. It opens within a few seconds.`);
       route();
     } catch (ex) { toast(ex.message, true); }
   });
-  if (!rs) document.getElementById('del').onclick = async () => {
+  document.querySelectorAll('[data-unlink]').forEach((b) => (b.onclick = async () => {
+    if (!confirm('Unlink this TV? It goes back to the code screen.')) return;
+    await api(dev(d.mac) + '/links/' + encodeURIComponent(b.dataset.unlink), { method: 'DELETE' });
+    route();
+  }));
+  document.getElementById('unlinkme')?.addEventListener('click', async () => {
+    if (!confirm('Unlink this TV? It goes back to the code screen.')) return;
+    await api(dev(d.parent.mac) + '/links/' + encodeURIComponent(d.mac), { method: 'DELETE' });
+    route();
+  });
+
+  const form = document.getElementById('info');
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(form);
+    const body = { name: f.get('name'), notes: f.get('notes') };
+    if (f.has('expires') && d.state === 'active') body.expires = fromInputDate(f.get('expires'));
+    try {
+      await api(dev(d.mac), { method: 'PATCH', body });
+      toast('Saved.');
+      route();
+    } catch (ex) { toast(ex.message, true); }
+  };
+  document.getElementById('blk').onclick = async () => {
+    const block = d.status !== 'blocked';
+    if (block && !confirm('Block this device? The TV shows the blocked screen until you unblock it.')) return;
+    // Unblocking gives back what it had: a subscription, or the code screen if it never had one.
+    const status = block ? 'blocked' : d.expires || d.playlists.length ? 'active' : 'inactive';
+    await api(dev(d.mac), { method: 'PATCH', body: { status } });
+    route();
+  };
+  document.getElementById('del').onclick = async () => {
     if (!confirm(`Delete ${d.mac}? Its playlists are removed. If the app opens again, it comes back as a new device.`)) return;
-    await api('/devices/' + encodeURIComponent(d.mac), { method: 'DELETE' });
+    await api(dev(d.mac), { method: 'DELETE' });
     location.hash = '#/devices';
   };
-  document.getElementById('addpl').onclick = () => playlistDialog(d.mac, null);
+  document.getElementById('addpl')?.addEventListener('click', () => playlistDialog(d.mac, null));
   document.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => playlistDialog(d.mac, d.playlists.find((p) => p.id === +b.dataset.edit))));
   document.querySelectorAll('[data-delpl]').forEach((b) => (b.onclick = async () => {
     if (!confirm('Remove this playlist from the device?')) return;
@@ -659,15 +716,15 @@ async function pageDevice(mac) {
   document.getElementById('addmsg').onclick = () => messageDialog(d.mac);
   bindMessageDeletes();
   document.getElementById('cust').onclick = () => customerPicker(d);
-  document.getElementById('move').onclick = () => dialog(`
+  document.getElementById('move')?.addEventListener('click', () => dialog(`
     <h2>Move to a new device</h2>
-    <div class="dim small">For a customer who changed TV or box. Their subscription, expiry, playlists and messages move to the new device,
-      and this one goes back to the activation screen. Open the app on the new device first.</div>
+    <div class="dim small">For a customer who changed TV or box. Their subscription, playlists and messages move to the new device,
+      and this one goes back to the code screen. Open the app on the new device first.</div>
     <label>Code or MAC of the new device<input name="to" class="mono" required placeholder="395 587" autocomplete="off"></label>`, async (f) => {
-    const n = await api('/devices/' + encodeURIComponent(d.mac) + '/move', { method: 'POST', body: { to: f.get('to') } });
+    const n = await api(dev(d.mac) + '/move', { method: 'POST', body: { to: f.get('to') } });
     toast(`Moved to ${fmtCode(n.code)}. The new device opens within seconds.`);
     location.hash = '#/device/' + encodeURIComponent(n.mac);
-  }, 'Move');
+  }, 'Move'));
 }
 
 async function customerPicker(d) {
@@ -777,7 +834,7 @@ async function pageCustomer(id) {
         <div class="row"><h2 style="flex:1">Devices</h2><button id="link">Add a device by code</button></div>
         ${c.devices.length ? `
           <div class="row"><span class="dim small">All devices:</span>
-            ${[1, 3, 6, 12].map((m) => `<button data-all="${m}">+${m} ${m === 1 ? 'month' : 'months'}</button>`).join('')}</div>
+            <button data-all="activate">Activate</button><button data-all="expire">Expire</button></div>
           <table class="table cards"><thead><tr><th>Code</th><th>Device</th><th>Expires</th><th>Status</th><th></th></tr></thead><tbody>
           ${c.devices.map((d) => `<tr class="click" data-mac="${esc(d.mac)}">
             <td class="mono code" data-l="Code">${esc(fmtCode(d.code))}</td>
@@ -807,8 +864,9 @@ async function pageCustomer(id) {
   }));
   document.querySelectorAll('[data-all]').forEach((b) => (b.onclick = async () => {
     try {
-      const r = await api('/devices/bulk', { method: 'POST', body: { macs: c.devices.filter((d) => d.state !== 'blocked').map((d) => d.mac), action: 'extend', months: +b.dataset.all } });
-      toast(`${r.done} ${r.done === 1 ? 'device' : 'devices'} extended.`);
+      const macs = c.devices.filter((d) => d.state !== 'blocked' && !d.parentMac).map((d) => d.mac);
+      const r = await api('/devices/bulk', { method: 'POST', body: { macs, action: b.dataset.all } });
+      toast(`${r.done} ${r.done === 1 ? 'device' : 'devices'} ${b.dataset.all === 'expire' ? 'expired' : 'activated'}.`);
       route();
     } catch (ex) { toast(ex.message, true); }
   }));
@@ -862,31 +920,50 @@ function playlistDialog(mac, p, library = false) {
   sync();
 }
 
-// ---------- playlist library ----------
+// ---------- saved servers ----------
+function serverDialog(t) {
+  const type = t?.type || 'XTREAM';
+  const dlg = dialog(`
+    <h2>${t ? 'Edit server' : 'Add server'}</h2>
+    <label>Name shown in the app<input name="name" required maxlength="60" value="${esc(t?.name || 'VIP')}"></label>
+    <label>Kind<select name="type"><option value="XTREAM" ${type === 'XTREAM' ? 'selected' : ''}>Xtream server (each customer has a username and password)</option>
+      <option value="M3U" ${type === 'M3U' ? 'selected' : ''}>One M3U link for everyone</option></select></label>
+    <label data-t="XTREAM">Host<input name="server" placeholder="http://line.example.com:8080" value="${esc(t?.server)}"></label>
+    <label data-t="M3U">M3U link<input name="url" placeholder="http://…/get.php?…" value="${esc(t?.url)}"></label>
+    ${t ? '<div class="dim small">A new host or name is sent to every customer on this server. Their usernames and passwords stay.</div>' : ''}`,
+  async (f) => {
+    const body = { name: f.get('name'), type: f.get('type'), server: f.get('server'), url: f.get('url') };
+    await api(t ? '/templates/' + t.id : '/templates', { method: t ? 'PUT' : 'POST', body });
+    route();
+  });
+  const sel = dlg.querySelector('[name=type]');
+  const sync = () => dlg.querySelectorAll('[data-t]').forEach((el) => (el.hidden = el.dataset.t !== sel.value));
+  sel.onchange = sync;
+  sync();
+}
+
 async function pageLibrary() {
   const [list, s] = await Promise.all([api('/templates'), api('/settings')]);
   shell('library', `
-    <div class="head"><h1 class="grow">Playlists</h1><button class="primary" id="add">Add playlist</button></div>
+    <div class="head"><h1 class="grow">Servers</h1><button class="primary" id="add">Add server</button></div>
     <div class="card stack">
-      <div class="dim small">Playlists you give to many customers. Pick one when you activate a device and it is added for them.
-        The one marked default is pre-selected.</div>
+      <div class="dim small">Save each server once (for example VIP and its host). When you activate a customer you pick it and type only their username and password.</div>
       ${list.length ? `<table class="table"><tbody>${list.map((p) => `
         <tr><td><b>${esc(p.name)}</b> ${s.defaultTemplate === p.id ? '<span class="pill trial">Default</span>' : ''}
-          <div class="dim small">${p.type === 'XTREAM' ? `Xtream · ${esc(p.server)} · ${esc(p.username)}` : `M3U · ${esc(shorten(p.url))}`}</div></td>
+          <div class="dim small">${p.type === 'XTREAM' ? esc(p.server) : `M3U · ${esc(shorten(p.url))}`}</div></td>
         <td style="text-align:right;white-space:nowrap">
           ${s.defaultTemplate === p.id ? '' : `<button data-def="${p.id}">Make default</button>`}
           <button data-edit="${p.id}">Edit</button> <button class="danger ghost" data-del="${p.id}">Delete</button></td></tr>`).join('')}</tbody></table>`
-        : '<div class="empty">No saved playlists yet.</div>'}
-      <div class="dim small">Changing a saved playlist does not change devices that already have it.</div>
+        : '<div class="empty">No servers yet.</div>'}
     </div>`);
-  document.getElementById('add').onclick = () => playlistDialog(null, null, true);
-  document.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => playlistDialog(null, list.find((p) => p.id === +b.dataset.edit), true)));
+  document.getElementById('add').onclick = () => serverDialog(null);
+  document.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => serverDialog(list.find((p) => p.id === +b.dataset.edit))));
   document.querySelectorAll('[data-def]').forEach((b) => (b.onclick = async () => {
     await api('/settings', { method: 'PUT', body: { defaultTemplate: +b.dataset.def } });
     route();
   }));
   document.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => {
-    if (!confirm('Delete this saved playlist? Devices that have it keep it.')) return;
+    if (!confirm('Delete this server? Customers who have it keep their playlist.')) return;
     await api('/templates/' + b.dataset.del, { method: 'DELETE' });
     route();
   }));
@@ -910,27 +987,77 @@ function bindMessageDeletes() {
   }));
 }
 
-function messageDialog(mac) {
+function messageDialog(mac, macs = null) {
   dialog(`
-    <h2>${mac ? `Message to ${esc(mac)}` : 'Message to every device'}</h2>
+    <h2>${macs ? `Message to ${macs.length} ${macs.length === 1 ? 'device' : 'devices'}` : mac ? `Message to ${esc(mac)}` : 'Message to every device'}</h2>
     <label>Title<input name="title" required maxlength="80"></label>
     <label>Message<textarea name="body" maxlength="1000"></textarea></label>
     <label>Stop showing after (optional)<input type="date" name="expires"></label>`, async (f) => {
-    await api('/messages', { method: 'POST', body: { mac, title: f.get('title'), body: f.get('body'), expires: fromInputDate(f.get('expires')) } });
+    await api('/messages', { method: 'POST', body: { ...(macs ? { macs } : { mac }), title: f.get('title'), body: f.get('body'), expires: fromInputDate(f.get('expires')) } });
     toast('Sent. It pops up the next time the app opens.');
     route();
   }, 'Send');
 }
 
+const MSG_GROUPS = [
+  ['1', 'Ends within 1 day', (d, now) => (d.state === 'active' || d.state === 'trial') && d.expires && d.expires - now <= 86400000],
+  ['3', 'Ends within 3 days', (d, now) => (d.state === 'active' || d.state === 'trial') && d.expires && d.expires - now <= 3 * 86400000],
+  ['trial', 'On trial', (d) => d.state === 'trial'],
+  ['expired', 'Expired', (d) => d.state === 'expired'],
+  ['active', 'Active', (d) => d.state === 'active'],
+];
+
 async function pageMessages() {
-  const list = await api('/messages');
+  const [list, devices] = await Promise.all([api('/messages'), api('/devices')]);
+  const now = Date.now();
+  const mains = devices.filter((d) => !d.parentMac);
+  const selected = new Set();
   shell('messages', `
-    <div class="head"><h1 class="grow">Messages to every device</h1><button class="primary" id="add">New message</button></div>
-    <div class="card stack">
-      <div class="dim small">Each message pops up once on every device. To message one customer, open their device.</div>
-      ${messageList(list)}
+    <div class="head"><h1 class="grow">Messages</h1><button id="all">Message every device</button></div>
+    <div class="stack">
+      <div class="card stack">
+        <h2>Send to chosen devices</h2>
+        <div class="dim small">Pick a group or tick devices, then send. Linked TVs get it too. It pops up once on the TV.</div>
+        <div class="chips" id="groups">${MSG_GROUPS.map(([k, label, f]) => `<button data-g="${k}">${label} · ${mains.filter((d) => f(d, now)).length}</button>`).join('')}<button data-g="none" class="ghost">Clear</button></div>
+        <input id="mq" placeholder="Search code, name or phone" autocomplete="off">
+        <div class="pick" id="pick"></div>
+        <div class="row"><button class="primary" id="send" disabled>Send message</button><span class="dim small" id="cnt"></span></div>
+      </div>
+      <div class="card stack">
+        <h2>Sent to every device</h2>
+        ${messageList(list)}
+      </div>
     </div>`);
-  document.getElementById('add').onclick = () => messageDialog(null);
+  const pick = document.getElementById('pick');
+  const draw = () => {
+    const t = document.getElementById('mq').value.trim().toLowerCase();
+    const shown = mains.filter((d) => !t || (d.code || '').includes(t.replace(/\s/g, '')) || d.customerName.toLowerCase().includes(t) || (d.phone || '').includes(t.replace(/\D/g, '') || '¤'));
+    pick.innerHTML = shown.length ? shown.map((d) => `
+      <label class="check pickrow"><input type="checkbox" data-m="${esc(d.mac)}" ${selected.has(d.mac) ? 'checked' : ''}>
+        <span class="mono code">${esc(fmtCode(d.code))}</span><span>${esc(d.customerName) || '<span class="dim">No name</span>'}</span>
+        <span class="dim small" style="margin-left:auto">${d.expires ? fmtDate(d.expires) : ''}</span>${pill(d.state)}</label>`).join('')
+      : '<div class="dim">No devices.</div>';
+    pick.querySelectorAll('[data-m]').forEach((c) => (c.onchange = () => {
+      if (c.checked) selected.add(c.dataset.m); else selected.delete(c.dataset.m);
+      sync();
+    }));
+    sync();
+  };
+  const sync = () => {
+    document.getElementById('send').disabled = !selected.size;
+    document.getElementById('cnt').textContent = selected.size ? `${selected.size} selected` : '';
+  };
+  document.querySelectorAll('[data-g]').forEach((b) => (b.onclick = () => {
+    selected.clear();
+    const g = MSG_GROUPS.find(([k]) => k === b.dataset.g);
+    if (g) mains.filter((d) => g[2](d, now)).forEach((d) => selected.add(d.mac));
+    document.querySelectorAll('[data-g]').forEach((x) => x.classList.toggle('on', x === b && !!g));
+    draw();
+  }));
+  document.getElementById('mq').oninput = draw;
+  document.getElementById('send').onclick = () => messageDialog(null, [...selected]);
+  document.getElementById('all').onclick = () => messageDialog(null);
+  draw();
   bindMessageDeletes();
 }
 
@@ -1038,10 +1165,10 @@ async function pageSettings() {
         <label>Your WhatsApp number, with country code (the QR code on the TV opens a chat with you)
           <input name="whatsapp" inputmode="tel" value="${esc(s.whatsapp ? '+' + s.whatsapp : '')}" placeholder="+44 7700 900123"></label>
         <label>Other contact shown on the TV (optional)<input name="support" value="${esc(s.support)}" placeholder="Telegram @yourname"></label>
-        <h2 style="margin-top:8px">One-click activation</h2>
+        <h2 style="margin-top:8px">Free trial button</h2>
         <div class="grid2">
           <label>Pre-selected trial<select name="defaultTrialDays">${[1, 3, 7].map((n) => `<option value="${n}" ${s.defaultTrialDays === n ? 'selected' : ''}>${n} ${n === 1 ? 'day' : 'days'}</option>`).join('')}</select></label>
-          <label>Pre-selected activation<select name="defaultMonths">${[1, 3, 6, 12].map((n) => `<option value="${n}" ${s.defaultMonths === n ? 'selected' : ''}>${n} ${n === 1 ? 'month' : 'months'}</option>`).join('')}</select></label>
+
         </div>
         <div><button class="primary" type="submit">Save settings</button></div>
       </form>
@@ -1060,7 +1187,7 @@ async function pageSettings() {
     e.preventDefault();
     const f = new FormData(e.target);
     try {
-      await api('/settings', { method: 'PUT', body: { newDevices: f.get('newDevices'), trialDays: +f.get('trialDays'), support: f.get('support'), whatsapp: f.get('whatsapp'), defaultTrialDays: +f.get('defaultTrialDays'), defaultMonths: +f.get('defaultMonths') } });
+      await api('/settings', { method: 'PUT', body: { newDevices: f.get('newDevices'), trialDays: +f.get('trialDays'), support: f.get('support'), whatsapp: f.get('whatsapp'), defaultTrialDays: +f.get('defaultTrialDays') } });
       toast('Saved.');
     } catch (ex) { toast(ex.message, true); }
   };

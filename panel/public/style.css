@@ -211,3 +211,16 @@ input.otp { font-size: 22px; letter-spacing: .3em; text-align: center; }
 /* Resellers */
 .rs { color: var(--gold); }
 button small { font-weight: 500; opacity: .7; margin-left: 4px; font-size: 11px; }
+
+/* Simple flow */
+details.more > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 12px; }
+details.more > summary::-webkit-details-marker { display: none; }
+details.more > summary h2::after { content: ' ▾'; color: var(--dim); font-size: 14px; }
+details.more[open] > summary h2::after { content: ' ▴'; }
+.pick { max-height: 360px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+.pickrow { padding: 10px 12px; border-bottom: 1px solid var(--line); gap: 12px; flex-wrap: wrap; }
+.pickrow:last-child { border-bottom: 0; }
+.pickrow .code { font-size: 14px; }
+.btn.primary { background: var(--gold); color: var(--on-gold); border-color: var(--gold); }
+.btn.primary:hover { background: var(--gold2); }
+.pick input, .pcard input[type=checkbox] { accent-color: var(--gold); }
