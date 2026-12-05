@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
@@ -84,17 +87,21 @@ fun HomeScreen(nav: Nav) {
             }
         }
         if (com.vipplayer.app.data.Panel.enabled) {
-            // The MAC customers read out to their provider, and their subscription.
+            // The 6-digit code customers give their provider, and their subscription.
             val st = com.vipplayer.app.data.Panel.status
             Text(
-                "MAC ${com.vipplayer.app.data.Panel.mac}" + (st?.let { " · " + subscriptionLine(it) } ?: ""),
+                (st?.code?.takeIf { it.isNotEmpty() }?.let { "Code ${com.vipplayer.app.data.Panel.prettyCode(it)}" } ?: "Connecting…") +
+                    (st?.let { " · " + subscriptionLine(it) } ?: ""),
                 fontSize = 13.sp,
                 color = VipColors.TextDim,
                 modifier = Modifier.padding(top = 6.dp, start = 44.dp),
             )
         }
         Spacer(Modifier.height(20.dp))
-        if (playlists.isEmpty()) {
+        if (playlists.isEmpty() && com.vipplayer.app.data.Panel.enabled) {
+            // With a provider panel customers never type playlists: they give this code and wait.
+            WaitingForProvider(first)
+        } else if (playlists.isEmpty()) {
             Column(
                 Modifier.fillMaxSize(),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -155,7 +162,7 @@ fun HomeScreen(nav: Nav) {
                         }
                     }
                 }
-                item {
+                if (!com.vipplayer.app.data.Panel.enabled) item {
                     FocusBox(
                         onClick = { nav.push(Route.Add(null)) },
                         padding = PaddingValues(16.dp),
@@ -237,6 +244,58 @@ private fun MenuItem(icon: ImageVector, label: String, focus: FocusRequester? = 
             Icon(icon, null)
             Spacer(Modifier.width(16.dp))
             Text(label)
+        }
+    }
+}
+
+/** No playlists yet, with a provider panel: the device code, big, to give to the provider. */
+@Composable
+private fun WaitingForProvider(focus: FocusRequester) {
+    val scope = rememberCoroutineScope()
+    var checking by remember { mutableStateOf(false) }
+    val code = com.vipplayer.app.data.Panel.status?.code.orEmpty()
+    Column(
+        Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text("Give this code to your provider", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(14.dp))
+        Box(
+            Modifier.background(VipColors.Surface, RoundedCornerShape(18.dp))
+                .border(1.5.dp, VipColors.Accent, RoundedCornerShape(18.dp))
+                .padding(horizontal = 34.dp, vertical = 8.dp),
+        ) {
+            Text(
+                if (code.isEmpty()) "··· ···" else com.vipplayer.app.data.Panel.prettyCode(code),
+                fontSize = 56.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = VipColors.Accent,
+                letterSpacing = 4.sp,
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+        Text("Your channels appear here by themselves once your provider adds them.", color = VipColors.TextDim)
+        Spacer(Modifier.height(22.dp))
+        FocusBox(
+            onClick = {
+                if (!checking) {
+                    checking = true
+                    scope.launch {
+                        com.vipplayer.app.data.Panel.sync()
+                        checking = false
+                    }
+                }
+            },
+            focusRequester = focus,
+            background = VipColors.SurfaceHigh,
+            padding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Refresh, null)
+                Spacer(Modifier.width(8.dp))
+                Text(if (checking) "Checking…" else "Refresh", fontWeight = FontWeight.SemiBold)
+            }
         }
     }
 }

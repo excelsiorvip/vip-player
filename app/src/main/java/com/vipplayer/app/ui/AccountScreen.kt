@@ -108,8 +108,11 @@ fun AccountScreen(playlist: Playlist, nav: Nav) {
                 val panel = com.vipplayer.app.data.Panel.status
                 if (com.vipplayer.app.data.Panel.enabled && panel != null) SubscriptionCard(panel)
                 ActionButton(Icons.Filled.SwapHoriz, "Switch playlist", { nav.popTo { it is Route.Home } }, first, primary = true)
-                ActionButton(Icons.Filled.Add, "Add a playlist", { nav.push(Route.Add(null)) })
-                ActionButton(Icons.Filled.Edit, "Edit this playlist", { nav.push(Route.Add(playlist)) })
+                // With a provider panel, playlists come from the provider only.
+                if (!com.vipplayer.app.data.Panel.enabled) {
+                    ActionButton(Icons.Filled.Add, "Add a playlist", { nav.push(Route.Add(null)) })
+                    ActionButton(Icons.Filled.Edit, "Edit this playlist", { nav.push(Route.Add(playlist)) })
+                }
             }
         }
     }
