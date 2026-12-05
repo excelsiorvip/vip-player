@@ -475,3 +475,45 @@ test('one-step activation, saved servers, linked devices, bulk messages', async 
     server.close();
   }
 });
+
+test('problem reports: crashes and failing servers', async () => {
+  const { server, call } = await start();
+  try {
+    const mac = '4A:7F:21:9C:0B:E9';
+    let r = await call('/api/v1/hello', 'POST', hello(mac));
+    assert.equal(r.status, 200);
+    // Only the device itself (right secret) can report.
+    r = await call('/api/v1/report', 'POST', { mac, secret: 'wrong-secret-0123456789', reports: [] });
+    assert.equal(r.status, 403);
+    r = await call('/api/v1/report', 'POST', {
+      mac,
+      secret: 'device-secret-0123456789',
+      reports: [
+        { kind: 'crash', message: 'NullPointerException at LiveScreen', detail: 'stack', version: '0.4.50' },
+        { kind: 'load_failed', host: 'Line.Example.com', message: 'HTTP 403' },
+        { kind: 'load_failed', host: 'line.example.com', message: 'timeout' },
+        { kind: 'nonsense', message: 'ignored' },
+      ],
+    });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.saved, 3);
+    // Admin only.
+    r = await call('/admin/api/reports');
+    assert.equal(r.status, 401);
+    await call('/admin/api/login', 'POST', { password: 'secret-pass' });
+    r = await call('/admin/api/reports');
+    assert.equal(r.status, 200);
+    assert.equal(r.body.servers.length, 1);
+    assert.equal(r.body.servers[0].host, 'line.example.com');
+    assert.equal(r.body.servers[0].day, 2);
+    assert.equal(r.body.servers[0].message, 'timeout');
+    assert.equal(r.body.crashes.length, 1);
+    assert.equal(r.body.crashGroups[0].count, 1);
+    r = await call('/admin/api/reports', 'DELETE');
+    assert.equal(r.status, 200);
+    r = await call('/admin/api/reports');
+    assert.equal(r.body.crashes.length, 0);
+  } finally {
+    server.close();
+  }
+});

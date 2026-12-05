@@ -117,7 +117,7 @@ class ReminderReceiver : BroadcastReceiver() {
             NotificationManagerCompat.from(context).notify(r.id.hashCode(), n)
         }
         // TVs often hide notifications: also tell the viewer if the app is open.
-        Toast.makeText(context, "Reminder: $text", Toast.LENGTH_LONG).show()
+        Toast.makeText(context, com.vipplayer.app.ui.Lang.t("Reminder: $text"), Toast.LENGTH_LONG).show()
         Reminders.remove(r.id)
     }
 }

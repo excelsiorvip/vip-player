@@ -50,7 +50,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -245,7 +244,7 @@ fun LiveScreen(playlist: Playlist, nav: Nav, sportsOnly: Boolean = false) {
     fun toggleFav(ch: Channel) {
         val added = Store.toggleFavorite(playlist.id, ch.url)
         favs = Store.favorites(playlist.id)
-        Toast.makeText(ctx, if (added) "Added to favorites" else "Removed from favorites", Toast.LENGTH_SHORT).show()
+        Toast.makeText(ctx, com.vipplayer.app.ui.Lang.t(if (added) "Added to favorites" else "Removed from favorites"), Toast.LENGTH_SHORT).show()
     }
 
     fun fullScreen(list: List<Channel>, ch: Channel) {
@@ -265,7 +264,7 @@ fun LiveScreen(playlist: Playlist, nav: Nav, sportsOnly: Boolean = false) {
         numberEntry = ""
         val ch = shownChannels.getOrNull(n - 1)
         if (ch == null) {
-            Toast.makeText(ctx, "No channel $n in this list", Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, com.vipplayer.app.ui.Lang.t("No channel $n in this list"), Toast.LENGTH_SHORT).show()
         } else {
             forceHls = false
             playing = ch

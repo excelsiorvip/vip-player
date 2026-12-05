@@ -11,7 +11,9 @@ import com.vipplayer.app.data.Store
 class VipApplication : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
+        com.vipplayer.app.data.Reports.init(this)
         Store.init(this)
+        com.vipplayer.app.ui.Lang.init(this)
         com.vipplayer.app.data.Panel.init(this)
         com.vipplayer.app.ui.VipColors.load()
         com.vipplayer.app.background.Reminders.init(this)

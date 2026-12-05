@@ -148,7 +148,12 @@ object Store {
                 return@withContext d
             }
         }
-        val d = download(p, s)
+        val d = try {
+            download(p, s)
+        } catch (e: Exception) {
+            Reports.loadFailed(p, s, e)
+            throw e
+        }
         memory[key(p.id, s)] = d
         listsVersion.value++
         if (s == Section.LIVE) {
@@ -541,6 +546,11 @@ object Store {
     var autoFrameRate: Boolean
         get() = prefs.getBoolean("auto_frame_rate", false)
         set(v) = prefs.edit().putBoolean("auto_frame_rate", v).apply()
+
+    /** App language: "" = the device's, or "en", "fr", "ar", "he". */
+    var language: String
+        get() = prefs.getString("app_lang", "") ?: ""
+        set(v) = prefs.edit().putString("app_lang", v).apply()
 
     /** Colour theme name, see ui/Theme.kt. */
     var theme: String

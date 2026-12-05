@@ -49,7 +49,6 @@ import androidx.compose.material.icons.outlined.WaterDrop
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -130,7 +129,7 @@ fun DashboardScreen(playlist: Playlist, nav: Nav) {
     fun reload() {
         if (reloading) return
         reloading = true
-        Toast.makeText(ctx, "Updating ${playlist.name}…", Toast.LENGTH_SHORT).show()
+        Toast.makeText(ctx, com.vipplayer.app.ui.Lang.t("Updating ${playlist.name}…"), Toast.LENGTH_SHORT).show()
         scope.launch {
             var failed: String? = null
             for (s in Section.entries) {
@@ -144,7 +143,7 @@ fun DashboardScreen(playlist: Playlist, nav: Nav) {
             }
             reloading = false
             counts++
-            Toast.makeText(ctx, failed?.let { "Update failed: $it" } ?: "Playlist updated", Toast.LENGTH_LONG).show()
+            Toast.makeText(ctx, com.vipplayer.app.ui.Lang.t(failed?.let { "Update failed: $it" } ?: "Playlist updated"), Toast.LENGTH_LONG).show()
         }
     }
 

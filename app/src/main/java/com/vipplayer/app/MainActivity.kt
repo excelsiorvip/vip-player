@@ -154,6 +154,8 @@ private fun AppRoot() {
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
             while (true) {
                 com.vipplayer.app.data.Panel.sync()
+                // Crashes and failed list loads go to the panel's "Problems" page.
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.vipplayer.app.data.Reports.flush() }
                 // Lists older than the chosen interval update quietly while the app stays open.
                 Store.autoRefresh()
                 val locked = com.vipplayer.app.data.Panel.status?.isLocked == true

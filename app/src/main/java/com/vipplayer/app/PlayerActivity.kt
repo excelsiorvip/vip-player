@@ -65,7 +65,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Text
+import com.vipplayer.app.ui.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -232,7 +232,7 @@ class PlayerActivity : ComponentActivity() {
             if (n in 1..PlayerQueue.channels.size) {
                 goTo(n - 1)
             } else {
-                Toast.makeText(this, "No channel $n in this list", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, com.vipplayer.app.ui.Lang.t("No channel $n in this list"), Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -254,7 +254,7 @@ class PlayerActivity : ComponentActivity() {
                 val left = sa - System.currentTimeMillis()
                 if (left <= 0) {
                     sleepAt = 0
-                    Toast.makeText(this@PlayerActivity, "Sleep timer: stopped", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@PlayerActivity, com.vipplayer.app.ui.Lang.t("Sleep timer: stopped"), Toast.LENGTH_LONG).show()
                     finish()
                     return
                 }
@@ -381,7 +381,7 @@ class PlayerActivity : ComponentActivity() {
                 .minByOrNull { it.second }?.first ?: return
             if (best.modeId != cur.modeId && window.attributes.preferredDisplayModeId != best.modeId) {
                 window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId }
-                Toast.makeText(this, "Screen set to %.0f Hz for this video".format(best.refreshRate), Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, com.vipplayer.app.ui.Lang.t("Screen set to %.0f Hz for this video".format(best.refreshRate)), Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -443,7 +443,7 @@ class PlayerActivity : ComponentActivity() {
         val mins = listOf(0, 15, 30, 45, 60, 90, 120)
         choose("Sleep timer", mins.map { if (it == 0) "Off" else "$it minutes" }, -1) {
             sleepAt = if (mins[it] == 0) 0 else System.currentTimeMillis() + mins[it] * 60_000L
-            Toast.makeText(this, if (mins[it] == 0) "Sleep timer off" else "The player will stop in ${mins[it]} minutes", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, com.vipplayer.app.ui.Lang.t(if (mins[it] == 0) "Sleep timer off" else "The player will stop in ${mins[it]} minutes"), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -502,7 +502,7 @@ class PlayerActivity : ComponentActivity() {
         showSkipIntro = false
         val target = Store.introSkipSeconds * 1000L
         if (player.currentPosition < target) player.seekTo(target)
-        Toast.makeText(this, "Intro skipped", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, com.vipplayer.app.ui.Lang.t("Intro skipped"), Toast.LENGTH_SHORT).show()
     }
 
     // ----------------------------------------------------------------- Chromecast
@@ -512,7 +512,7 @@ class PlayerActivity : ComponentActivity() {
 
     private fun startCast() {
         val cc = CastSupport.context(this) ?: run {
-            Toast.makeText(this, "Casting is not available on this device", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, com.vipplayer.app.ui.Lang.t("Casting is not available on this device"), Toast.LENGTH_SHORT).show()
             return
         }
         val cp = castPlayer ?: CastPlayer(cc).also { castPlayer = it }
@@ -650,7 +650,7 @@ class PlayerActivity : ComponentActivity() {
             val saved = Store.progress(PlayerQueue.playlistId, ch.url)
             if (saved != null && saved.inProgress) {
                 resumeAt = saved.position
-                Toast.makeText(this, "Resuming from ${fmt(saved.position)}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, com.vipplayer.app.ui.Lang.t("Resuming from ${fmt(saved.position)}"), Toast.LENGTH_SHORT).show()
             }
         }
         PlayerQueue.fromStart = false
@@ -710,7 +710,7 @@ class PlayerActivity : ComponentActivity() {
         if (previousIndex in PlayerQueue.channels.indices && previousIndex != index) {
             goTo(previousIndex)
         } else {
-            Toast.makeText(this, "No previous channel yet", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, com.vipplayer.app.ui.Lang.t("No previous channel yet"), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -794,7 +794,7 @@ class PlayerActivity : ComponentActivity() {
             3 -> "Stretch"
             else -> "Auto"
         }
-        Toast.makeText(this, "Picture: $name", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, com.vipplayer.app.ui.Lang.t("Picture: $name"), Toast.LENGTH_SHORT).show()
     }
 
     private fun showMenu() {
@@ -808,7 +808,7 @@ class PlayerActivity : ComponentActivity() {
         items.add(
             (if (fav) "Remove from favorites" else "Add to favorites") to {
                 val added = Store.toggleFavorite(PlayerQueue.playlistId, ch.url)
-                Toast.makeText(this, if (added) "Added to favorites" else "Removed from favorites", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, com.vipplayer.app.ui.Lang.t(if (added) "Added to favorites" else "Removed from favorites"), Toast.LENGTH_SHORT).show()
             },
         )
         if (live && !PlayerQueue.catchup) {
@@ -854,13 +854,13 @@ class PlayerActivity : ComponentActivity() {
         val end = cur?.end ?: (now + 60 * 60_000L)
         com.vipplayer.app.background.Recordings.add(PlayerQueue.playlistId, ch, title, start, end)
         val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
-        Toast.makeText(this, "Recording until ${fmt.format(Date(end))}. Find it under Recordings.", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, com.vipplayer.app.ui.Lang.t("Recording until ${fmt.format(Date(end))}. Find it under Recordings."), Toast.LENGTH_LONG).show()
     }
 
     private fun trackDialog(type: Int, title: String) {
         val hasTracks = player.currentTracks.groups.any { it.type == type }
         if (!hasTracks) {
-            Toast.makeText(this, "No ${title.lowercase()} options in this stream", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, com.vipplayer.app.ui.Lang.t("No ${title.lowercase()} options in this stream"), Toast.LENGTH_SHORT).show()
             return
         }
         TrackSelectionDialogBuilder(this, title, player, type)
@@ -980,7 +980,7 @@ class PlayerActivity : ComponentActivity() {
 
     fun enterPip() {
         if (!canPip) {
-            Toast.makeText(this, "Picture-in-picture is not available on this device", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, com.vipplayer.app.ui.Lang.t("Picture-in-picture is not available on this device"), Toast.LENGTH_SHORT).show()
             return
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

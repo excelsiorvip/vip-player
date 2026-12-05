@@ -139,6 +139,22 @@ const MIGRATIONS = [
   ALTER TABLE devices ADD COLUMN parent_mac TEXT REFERENCES devices(mac) ON DELETE SET NULL ON UPDATE CASCADE;
   CREATE INDEX devices_parent ON devices(parent_mac);
   `,
+  // 7: problem reports from the app: crashes and lists that would not load.
+  `
+  CREATE TABLE reports (
+    id INTEGER PRIMARY KEY,
+    mac TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    host TEXT NOT NULL DEFAULT '',
+    message TEXT NOT NULL DEFAULT '',
+    detail TEXT NOT NULL DEFAULT '',
+    version TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX reports_time ON reports(created_at);
+  CREATE INDEX reports_host ON reports(kind, host);
+  `,
 ];
 
 // Data moves that go with a schema version.

@@ -1,6 +1,7 @@
 // VIP Player panel server: the admin panel (public/) and the API the app calls.
 //
 //   POST /api/v1/hello         the app checks in: returns status, playlists, offers, messages, update
+//   POST /api/v1/report        the app reports crashes and lists that failed to load
 //   /admin/api/*               the admin panel (session cookie)
 //
 // Configuration (environment): PORT (3000), DATA_DIR (./data), ADMIN_PASSWORD (first start only),
@@ -188,6 +189,34 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
     });
   });
 
+  // Problem reports: the app sends crashes and lists that failed to load (at most 20 at a time).
+  const insertReport = db.prepare(`INSERT INTO reports (mac, kind, host, message, detail, version, model, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
+  const REPORT_KINDS = ['crash', 'load_failed'];
+  app.post('/api/v1/report', (req, res) => {
+    const b = req.body || {};
+    const mac = normMac(b.mac);
+    const devSecret = str(b.secret, 200);
+    if (!mac || devSecret.length < 16 || !Array.isArray(b.reports)) return res.status(400).json({ error: 'bad_request' });
+    const d = q.device.get(mac);
+    if (!d || !d.secret_hash || !safeEq(d.secret_hash, sha256(devSecret))) return res.status(403).json({ error: 'unknown_device' });
+    const now = Date.now();
+    let saved = 0;
+    db.transaction(() => {
+      for (const r of b.reports.slice(0, 20)) {
+        const kind = str(r?.kind, 20);
+        if (!REPORT_KINDS.includes(kind)) continue;
+        const at = Math.min(now, Math.max(now - 30 * DAY, +r.at || now));
+        insertReport.run(mac, kind, str(r.host, 200).toLowerCase(), str(r.message, 500), str(r.detail, 4000),
+          str(r.version, 40) || d.app_version || '', str(r.model, 100) || d.model || '', at);
+        saved++;
+      }
+      // Keep the newest 5000.
+      db.prepare('DELETE FROM reports WHERE id <= (SELECT id FROM reports ORDER BY id DESC LIMIT 1 OFFSET 5000)').run();
+    })();
+    res.json({ ok: true, saved });
+  });
+
   // ---------------- admin auth ----------------
   // Changing the password or turning two-factor on or off signs out every other session.
   // A reseller's sessions are signed with their own password hash, so a new password or a disabled account signs them out.
@@ -312,6 +341,31 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
       WHERE (? IS NULL OR a.mac = ?) AND (? = 0 OR a.actor = ? OR d.reseller_id = ?)
       ORDER BY a.id DESC LIMIT ?`).all(mac, mac, rid, req.actor, rid, limit);
     res.json(rows);
+  });
+
+  // Problems: servers whose lists fail to load (grouped) and the latest crashes. Admin only.
+  admin.get('/reports', (req, res) => {
+    const now = Date.now();
+    const servers = db.prepare(`SELECT host,
+        COUNT(*) AS total,
+        SUM(CASE WHEN created_at > ? THEN 1 ELSE 0 END) AS day,
+        COUNT(DISTINCT mac) AS devices,
+        MAX(created_at) AS last,
+        (SELECT message FROM reports r2 WHERE r2.kind = 'load_failed' AND r2.host = r.host ORDER BY id DESC LIMIT 1) AS message
+      FROM reports r WHERE kind = 'load_failed' AND created_at > ?
+      GROUP BY host ORDER BY day DESC, last DESC LIMIT 100`).all(now - DAY, now - 7 * DAY);
+    const crashes = db.prepare(`SELECT r.id, r.mac, r.message, r.detail, r.version, r.model, r.created_at AS at, d.code
+      FROM reports r LEFT JOIN devices d ON d.mac = r.mac
+      WHERE r.kind = 'crash' ORDER BY r.id DESC LIMIT 200`).all();
+    const crashGroups = db.prepare(`SELECT message, COUNT(*) AS count, COUNT(DISTINCT mac) AS devices, MAX(created_at) AS last,
+        GROUP_CONCAT(DISTINCT version) AS versions
+      FROM reports WHERE kind = 'crash' AND created_at > ? GROUP BY message ORDER BY count DESC LIMIT 50`).all(now - 7 * DAY);
+    res.json({ servers, crashes, crashGroups });
+  });
+
+  admin.delete('/reports', (req, res) => {
+    db.prepare('DELETE FROM reports').run();
+    res.json({ ok: true });
   });
 
   admin.get('/me', (req, res) => {

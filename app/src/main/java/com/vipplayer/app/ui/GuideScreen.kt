@@ -38,7 +38,6 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -499,4 +498,4 @@ private fun ProgrammeDialog(playlist: Playlist, ch: Channel, e: EpgEntry, onDism
     )
 }
 
-private fun toast(ctx: Context, s: String) = Toast.makeText(ctx, s, Toast.LENGTH_SHORT).show()
+private fun toast(ctx: Context, s: String) = Toast.makeText(ctx, com.vipplayer.app.ui.Lang.t(s), Toast.LENGTH_SHORT).show()

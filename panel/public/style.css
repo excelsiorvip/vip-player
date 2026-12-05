@@ -224,3 +224,9 @@ details.more[open] > summary h2::after { content: ' ▴'; }
 .btn.primary { background: var(--gold); color: var(--on-gold); border-color: var(--gold); }
 .btn.primary:hover { background: var(--gold2); }
 .pick input, .pcard input[type=checkbox] { accent-color: var(--gold); }
+
+/* Problems page */
+tr.bad td:first-child { color: #ff8a80; }
+details.crash { border-top: 1px solid rgba(255,255,255,.08); padding: 8px 0; }
+details.crash summary { cursor: pointer; }
+details.crash pre { white-space: pre-wrap; word-break: break-word; max-height: 260px; overflow: auto; background: rgba(0,0,0,.3); padding: 8px; border-radius: 6px; }

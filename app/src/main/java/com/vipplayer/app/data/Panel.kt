@@ -184,6 +184,15 @@ object Panel {
         }
     }
 
+    /** Sends problem reports (crashes, failed list loads) to the panel. True when they were accepted. */
+    internal fun sendReports(reports: JSONArray): Boolean {
+        if (!enabled || reports.length() == 0) return false
+        val body = JSONObject().put("mac", mac).put("secret", secret).put("reports", reports)
+            .toString().toRequestBody("application/json".toMediaType())
+        val req = Request.Builder().url("$url/api/v1/report").post(body).build()
+        return runCatching { Net.client.newCall(req).execute().use { it.isSuccessful } }.getOrDefault(false)
+    }
+
     private fun parse(j: JSONObject): Status {
         fun <T> list(name: String, f: (JSONObject) -> T): List<T> {
             val a = j.optJSONArray(name) ?: return emptyList()
