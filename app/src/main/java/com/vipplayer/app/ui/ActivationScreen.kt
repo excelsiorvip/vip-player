@@ -208,8 +208,6 @@ private fun ActivationContent(
                         style = androidx.compose.ui.text.TextStyle(brush = Brush.verticalGradient(listOf(GoldLight, Gold, GoldDark))),
                     )
                 }
-                Spacer(Modifier.height(6.dp))
-                Text("MAC ${Panel.mac}", fontSize = 12.sp, color = Color(0xFFB9B2A0), maxLines = 1)
             }
         }
         val qrCard: @Composable (Modifier) -> Unit = { m ->
@@ -284,7 +282,7 @@ private fun InfoCard(icon: ImageVector, text: String, s: Panel.Status, modifier:
         Spacer(Modifier.height(10.dp))
         Text(text, color = Color.White, textAlign = TextAlign.Center, fontSize = 17.sp)
         Spacer(Modifier.height(10.dp))
-        Text("MAC ${Panel.mac} · Code ${Panel.prettyCode(s.code)}", fontSize = 13.sp, color = Color(0xFFB9B2A0))
+        Text("Code ${Panel.prettyCode(s.code)}", fontSize = 13.sp, color = Color(0xFFB9B2A0))
         if (s.support.isNotBlank()) {
             Spacer(Modifier.height(6.dp))
             Text("Contact: ${s.support}", color = Color(0xFFD8D2C2))
