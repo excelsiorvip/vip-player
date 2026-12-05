@@ -11,6 +11,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.ColorLens
+import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.FormatSize
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Palette
@@ -349,6 +350,9 @@ private fun settingRows(
         Triple(Icons.Outlined.Badge, "User agent", agentChoices.firstOrNull { it.first == Store.userAgent }?.second ?: "Custom") to { setPicker("agent") },
         Triple(Icons.Outlined.VpnKey, "TMDB key (actor photos)", if (Store.tmdbKey.isNotBlank()) "Your own key" else if (com.vipplayer.app.BuildConfig.TMDB_KEY.isNotEmpty()) "Built in. Optional: use your own key" else "Not set") to { setPicker("tmdb") },
         Triple(Icons.Outlined.ColorLens, "Theme", Palettes.firstOrNull { it.id == Store.theme }?.label ?: "Black & gold") to { setPicker("theme") },
+        Triple(Icons.Outlined.LiveTv, "Start on the last channel", if (Store.openLastChannel) "On: the app opens playing it" else "Off") to {
+            Store.openLastChannel = !Store.openLastChannel
+        },
         Triple(Icons.Outlined.PowerSettingsNew, "Open on device start", if (Store.startOnBoot) "On" else "Off") to {
             Store.startOnBoot = !Store.startOnBoot
             afterBootToggle()

@@ -2,6 +2,8 @@ package com.vipplayer.app
 
 import android.os.Bundle
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -90,6 +92,22 @@ class MainActivity : ComponentActivity() {
             systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
         setContent { VipTheme { TvScrolling { AppRoot() } } }
+        if (savedInstanceState == null && intent?.action == android.content.Intent.ACTION_MAIN) openLastChannel()
+    }
+
+    /** "Start on the last channel": plays it at once, with its category as the zapping list. */
+    private fun openLastChannel() {
+        if (!Store.openLastChannel) return
+        if (com.vipplayer.app.data.Panel.enabled && com.vipplayer.app.data.Panel.status?.isLocked == true) return
+        val (pid, ch) = Store.lastLive() ?: return
+        val pl = Store.playlist(pid) ?: return
+        lifecycleScope.launch {
+            val d = runCatching { Store.load(pl, Section.LIVE) }.getOrNull()
+            val list = d?.byGroup?.get(ch.group)?.takeIf { l -> l.any { it.url == ch.url } } ?: listOf(ch)
+            PlayerQueue.set(pl.id, list, list.indexOfFirst { it.url == ch.url }.coerceAtLeast(0), live = true)
+            Store.lastPlaylistId = pl.id
+            PlayerLauncher.start(this@MainActivity)
+        }
     }
 }
 

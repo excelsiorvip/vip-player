@@ -668,6 +668,7 @@ class PlayerActivity : ComponentActivity() {
         }
         showOverlay()
         if (!PlayerQueue.catchup) Store.addRecent(PlayerQueue.playlistId, ch.url)
+        if (live && !PlayerQueue.catchup) Store.saveLastLive(PlayerQueue.playlistId, ch)
         epg = emptyList()
         if (live) {
             val pl = Store.playlist(PlayerQueue.playlistId)

@@ -470,6 +470,24 @@ object Store {
         get() = prefs.getString("ext_player", "") ?: ""
         set(v) = prefs.edit().putString("ext_player", v).apply()
 
+    /** Open the app straight on the last live channel watched. */
+    var openLastChannel: Boolean
+        get() = prefs.getBoolean("open_last_channel", false)
+        set(v) = prefs.edit().putBoolean("open_last_channel", v).apply()
+
+    /** The last live channel watched: playlist id and channel, or null. */
+    fun lastLive(): Pair<String, Channel>? {
+        val j = runCatching { JSONObject(prefs.getString("last_live", null) ?: return null) }.getOrNull() ?: return null
+        val url = j.optString("url").ifEmpty { return null }
+        return j.optString("pid") to Channel(j.optString("name"), url, j.optString("logo"), j.optString("group"), j.optString("epg"))
+    }
+
+    fun saveLastLive(pid: String, ch: Channel) {
+        val j = JSONObject().put("pid", pid).put("name", ch.name).put("url", ch.url)
+            .put("logo", ch.logo).put("group", ch.group).put("epg", ch.epgId)
+        prefs.edit().putString("last_live", j.toString()).apply()
+    }
+
     /** Open the app when the device starts. */
     var startOnBoot: Boolean
         get() = prefs.getBoolean("start_on_boot", false)

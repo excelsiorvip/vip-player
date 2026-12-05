@@ -106,6 +106,7 @@ fun FavoritesScreen(playlist: Playlist, nav: Nav) {
                                 val live = s == Section.LIVE
                                 FocusBox(
                                     onClick = { open(s, list, i) },
+                                    zoom = true,
                                     onLongClick = {
                                         Store.toggleFavorite(playlist.id, ch.url)
                                         favs = Store.favorites(playlist.id)

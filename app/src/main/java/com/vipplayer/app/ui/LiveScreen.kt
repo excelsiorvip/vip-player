@@ -255,7 +255,40 @@ fun LiveScreen(playlist: Playlist, nav: Nav, sportsOnly: Boolean = false) {
         com.vipplayer.app.PlayerLauncher.start(ctx)
     }
 
+    // Channel numbers typed on the remote: after a short pause, that channel plays in the preview.
+    var shownChannels by remember { mutableStateOf<List<Channel>>(emptyList()) }
+    var numberEntry by remember { mutableStateOf("") }
+    LaunchedEffect(numberEntry) {
+        if (numberEntry.isEmpty()) return@LaunchedEffect
+        delay(1_200)
+        val n = numberEntry.toIntOrNull() ?: 0
+        numberEntry = ""
+        val ch = shownChannels.getOrNull(n - 1)
+        if (ch == null) {
+            Toast.makeText(ctx, "No channel $n in this list", Toast.LENGTH_SHORT).show()
+        } else {
+            forceHls = false
+            playing = ch
+            Store.addRecent(playlist.id, ch.url)
+        }
+    }
+
     Shell(playlist, nav, ShellTab.LIVE, if (sportsOnly) "Sports" else "Live", onRefresh = { reload++ }) {
+      Box(
+        Modifier.fillMaxSize().onPreviewKeyEvent { e ->
+            val digit = when (e.nativeKeyEvent.keyCode) {
+                in android.view.KeyEvent.KEYCODE_0..android.view.KeyEvent.KEYCODE_9 -> e.nativeKeyEvent.keyCode - android.view.KeyEvent.KEYCODE_0
+                in android.view.KeyEvent.KEYCODE_NUMPAD_0..android.view.KeyEvent.KEYCODE_NUMPAD_9 -> e.nativeKeyEvent.keyCode - android.view.KeyEvent.KEYCODE_NUMPAD_0
+                else -> -1
+            }
+            if (digit < 0 || data == null) {
+                false
+            } else {
+                if (e.type == KeyEventType.KeyDown && numberEntry.length < 5) numberEntry += digit
+                true
+            }
+        },
+      ) {
         val d = data
         val err = error
         when {
@@ -265,6 +298,7 @@ fun LiveScreen(playlist: Playlist, nav: Nav, sportsOnly: Boolean = false) {
             d == null -> Loading()
             else -> {
                 val channels = rememberChannels(d, category, chQuery, favs, recent, excluded, locked)
+                androidx.compose.runtime.SideEffect { shownChannels = channels }
                 Row(Modifier.fillMaxSize().padding(end = 12.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     CategoryColumn(
                         d, category, catQuery, { catQuery = it }, favs, recent, hidden, locked, excluded,
@@ -300,6 +334,17 @@ fun LiveScreen(playlist: Playlist, nav: Nav, sportsOnly: Boolean = false) {
                 }
             }
         }
+        if (numberEntry.isNotEmpty()) {
+            Box(
+                Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 24.dp)
+                    .background(Color.Black.copy(alpha = 0.75f), RoundedCornerShape(10.dp))
+                    .border(1.dp, VipColors.Accent, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 18.dp, vertical = 8.dp),
+            ) {
+                Text(numberEntry, fontSize = 30.sp, fontWeight = FontWeight.Bold, color = VipColors.Accent)
+            }
+        }
+      }
     }
 
     CategoryDialogsShared(
