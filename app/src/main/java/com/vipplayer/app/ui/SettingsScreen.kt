@@ -11,6 +11,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.ColorLens
+import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.FormatSize
 import androidx.compose.material.icons.outlined.OpenInNew
@@ -55,7 +56,6 @@ import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -85,7 +85,7 @@ private class SettingGroup(val label: String, val icon: ImageVector, val titles:
 /** How the settings are grouped into tiles (titles match [settingRows]). */
 private val settingGroups = listOf(
     SettingGroup("Playlists", Icons.Outlined.Autorenew, listOf("Automatic playlist update", "Update all playlists now")),
-    SettingGroup("Languages", Icons.Outlined.RecordVoiceOver, listOf("Preferred audio language", "Subtitles")),
+    SettingGroup("Languages", Icons.Outlined.RecordVoiceOver, listOf("App language", "Preferred audio language", "Subtitles")),
     SettingGroup("Subtitle style", Icons.Outlined.FormatSize, listOf("Subtitle size", "Subtitle colour", "Subtitle background")),
     SettingGroup("Video player", Icons.Outlined.OpenInNew, listOf("Video player")),
     SettingGroup(
@@ -96,7 +96,7 @@ private val settingGroups = listOf(
     SettingGroup("Theme", Icons.Outlined.ColorLens, listOf("Theme")),
     SettingGroup("TMDB", Icons.Outlined.VpnKey, listOf("TMDB key (actor photos)")),
     SettingGroup("Backup", Icons.Outlined.Backup, listOf("Back up", "Restore")),
-    SettingGroup("Start on boot", Icons.Outlined.PowerSettingsNew, listOf("Open on device start")),
+    SettingGroup("Start-up", Icons.Outlined.PowerSettingsNew, listOf("Open on device start", "Start on the last channel")),
     SettingGroup("Clear cache", Icons.Outlined.CleaningServices, listOf("Clear cache")),
     SettingGroup("Device", Icons.Outlined.Tv, listOf("Device MAC", "Panel server")),
     SettingGroup("About", Icons.Outlined.Info, listOf("About")),
@@ -171,7 +171,7 @@ object Backup {
         val ok = runCatching {
             ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(Store.exportBackup().toByteArray()) }
         }.isSuccess
-        Toast.makeText(ctx, if (ok) "Backup saved" else "Could not save the backup", Toast.LENGTH_LONG).show()
+        Toast.makeText(ctx, com.vipplayer.app.ui.Lang.t(if (ok) "Backup saved" else "Could not save the backup"), Toast.LENGTH_LONG).show()
     }
 
     fun read(ctx: android.content.Context, uri: android.net.Uri): Boolean = restore(ctx) {
@@ -181,7 +181,7 @@ object Backup {
     fun writeLocal(ctx: android.content.Context) {
         val f = localFile(ctx)
         val ok = runCatching { f.writeText(Store.exportBackup()) }.isSuccess
-        Toast.makeText(ctx, if (ok) "Backup saved to ${f.path}" else "Could not save the backup", Toast.LENGTH_LONG).show()
+        Toast.makeText(ctx, com.vipplayer.app.ui.Lang.t(if (ok) "Backup saved to ${f.path}" else "Could not save the backup"), Toast.LENGTH_LONG).show()
     }
 
     fun readLocal(ctx: android.content.Context): Boolean = restore(ctx) { localFile(ctx).readText() }
@@ -190,9 +190,9 @@ object Backup {
         val r = runCatching { Store.importBackup(text()) }
         r.onSuccess {
             VipColors.load()
-            Toast.makeText(ctx, "Restored ($it playlists)", Toast.LENGTH_LONG).show()
+            Toast.makeText(ctx, com.vipplayer.app.ui.Lang.t("Restored ($it playlists)"), Toast.LENGTH_LONG).show()
         }.onFailure {
-            Toast.makeText(ctx, "Could not restore: ${it.message}", Toast.LENGTH_LONG).show()
+            Toast.makeText(ctx, com.vipplayer.app.ui.Lang.t("Could not restore: ${it.message}"), Toast.LENGTH_LONG).show()
         }
         return r.isSuccess
     }
@@ -237,7 +237,7 @@ fun SettingsScreen() {
     val overlayCheck = remember {
         {
             if (Store.startOnBoot && android.os.Build.VERSION.SDK_INT >= 29 && !android.provider.Settings.canDrawOverlays(ctx)) {
-                Toast.makeText(ctx, "Allow \"Display over other apps\" so VIP Player can open when the device starts", Toast.LENGTH_LONG).show()
+                Toast.makeText(ctx, com.vipplayer.app.ui.Lang.t("Allow \"Display over other apps\" so VIP Player can open when the device starts"), Toast.LENGTH_LONG).show()
                 runCatching {
                     ctx.startActivity(
                         android.content.Intent(
@@ -327,8 +327,9 @@ private fun settingRows(
         Triple(Icons.Outlined.Autorenew, "Automatic playlist update", refreshLabel) to { setPicker("refresh") },
         Triple(Icons.Outlined.Refresh, "Update all playlists now", "Downloads fresh lists in the background") to {
             Store.refreshAll()
-            Toast.makeText(ctx, "Updating playlists…", Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, com.vipplayer.app.ui.Lang.t("Updating playlists…"), Toast.LENGTH_SHORT).show()
         },
+        Triple(Icons.Outlined.Translate, "App language", Lang.choices.firstOrNull { it.first == Store.language }?.second ?: "Automatic") to { setPicker("lang") },
         Triple(Icons.Outlined.RecordVoiceOver, "Preferred audio language", languageName(Store.audioLanguage)) to { setPicker("audio") },
         Triple(Icons.Outlined.Subtitles, "Subtitles", subLabel) to { setPicker("subs") },
         Triple(Icons.Outlined.FormatSize, "Subtitle size", "${Store.subtitleSize}%") to { setPicker("subsize") },
@@ -363,13 +364,13 @@ private fun settingRows(
         Triple(Icons.Outlined.Visibility, "Show hidden categories", "${Store.hiddenCount()} hidden") to {
             Store.showAllCategories()
             changed()
-            Toast.makeText(ctx, "All categories are visible again", Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, com.vipplayer.app.ui.Lang.t("All categories are visible again"), Toast.LENGTH_SHORT).show()
         },
         Triple(Icons.Outlined.Backup, "Back up", "Saves playlists, favorites, history and settings to a file. Keep it private: it holds your logins") to { io.backup() },
         Triple(Icons.Outlined.Restore, "Restore", "Loads a backup file") to { io.restore() },
         Triple(Icons.Outlined.CleaningServices, "Clear cache", "Frees space. Lists and pictures download again") to {
             Store.clearCache(ctx)
-            Toast.makeText(ctx, "Cache cleared", Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, com.vipplayer.app.ui.Lang.t("Cache cleared"), Toast.LENGTH_SHORT).show()
         },
         Triple(
             Icons.Outlined.Badge,
@@ -434,6 +435,13 @@ private fun SettingsDialogs(
             PlayerLauncher.choices,
             Store.externalPlayer,
             { Store.externalPlayer = it; setPicker(null); changed() },
+            { setPicker(null) },
+        )
+        "lang" -> ChoiceDialog(
+            "App language",
+            Lang.choices,
+            Store.language,
+            { Lang.set(it); setPicker(null); changed() },
             { setPicker(null) },
         )
         "theme" -> ChoiceDialog(
@@ -505,7 +513,7 @@ private fun SettingsDialogs(
                         changed()
                         scope.launch {
                             val ok = com.vipplayer.app.data.Panel.sync()
-                            if (v.isNotEmpty()) Toast.makeText(ctx, if (ok) "Connected to the panel" else "Could not reach the panel", Toast.LENGTH_SHORT).show()
+                            if (v.isNotEmpty()) Toast.makeText(ctx, com.vipplayer.app.ui.Lang.t(if (ok) "Connected to the panel" else "Could not reach the panel"), Toast.LENGTH_SHORT).show()
                         }
                     }) { Text("Save") }
                 },
@@ -586,7 +594,7 @@ private fun SettingsDialogs(
             Store.setPin(pin)
             setPinStep(null)
             changed()
-            Toast.makeText(ctx, "PIN set. Long-press a category to lock it.", Toast.LENGTH_LONG).show()
+            Toast.makeText(ctx, com.vipplayer.app.ui.Lang.t("PIN set. Long-press a category to lock it."), Toast.LENGTH_LONG).show()
             null
         }
         "remove" -> PinDialog("Enter your PIN to turn it off", { setPinStep(null) }) { pin ->

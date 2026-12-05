@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,7 +42,7 @@ fun UpdateCheck() {
     fun start() {
         if (downloading) return
         if (!Updater.canInstall(ctx)) {
-            Toast.makeText(ctx, "Allow VIP Player to install updates, then press Update again", Toast.LENGTH_LONG).show()
+            Toast.makeText(ctx, com.vipplayer.app.ui.Lang.t("Allow VIP Player to install updates, then press Update again"), Toast.LENGTH_LONG).show()
             Updater.openInstallPermission(ctx)
             return
         }
@@ -56,7 +55,7 @@ fun UpdateCheck() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Toast.makeText(ctx, "Update failed: ${e.message}", Toast.LENGTH_LONG).show()
+                Toast.makeText(ctx, com.vipplayer.app.ui.Lang.t("Update failed: ${e.message}"), Toast.LENGTH_LONG).show()
             } finally {
                 downloading = false
             }

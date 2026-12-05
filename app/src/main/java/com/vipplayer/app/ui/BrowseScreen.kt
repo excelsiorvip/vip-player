@@ -35,7 +35,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -177,7 +176,7 @@ fun BrowseScreen(playlist: Playlist, section: Section, nav: Nav) {
     fun toggleFav(ch: Channel) {
         val added = Store.toggleFavorite(playlist.id, ch.url)
         favs = Store.favorites(playlist.id)
-        Toast.makeText(ctx, if (added) "Added to favorites" else "Removed from favorites", Toast.LENGTH_SHORT).show()
+        Toast.makeText(ctx, com.vipplayer.app.ui.Lang.t(if (added) "Added to favorites" else "Removed from favorites"), Toast.LENGTH_SHORT).show()
     }
 
     // On wide screens Movies and Series use the same frame as Live (sidebar, clock).
@@ -288,7 +287,7 @@ internal fun CategoryDialogsShared(
                     FocusBox(
                         onClick = {
                             Store.toggleHidden(playlistId, section, c)
-                            Toast.makeText(ctx, "Hidden. Show it again from Settings.", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(ctx, com.vipplayer.app.ui.Lang.t("Hidden. Show it again from Settings."), Toast.LENGTH_SHORT).show()
                             onChanged()
                             close()
                         },
@@ -299,10 +298,10 @@ internal fun CategoryDialogsShared(
                     FocusBox(
                         onClick = {
                             if (!Store.hasPin) {
-                                Toast.makeText(ctx, "Set a parental PIN in Settings first", Toast.LENGTH_LONG).show()
+                                Toast.makeText(ctx, com.vipplayer.app.ui.Lang.t("Set a parental PIN in Settings first"), Toast.LENGTH_LONG).show()
                             } else {
                                 val nowLocked = Store.toggleLocked(playlistId, section, c)
-                                Toast.makeText(ctx, if (nowLocked) "Locked with your PIN" else "Unlocked", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(ctx, com.vipplayer.app.ui.Lang.t(if (nowLocked) "Locked with your PIN" else "Unlocked"), Toast.LENGTH_SHORT).show()
                                 onChanged()
                             }
                             close()

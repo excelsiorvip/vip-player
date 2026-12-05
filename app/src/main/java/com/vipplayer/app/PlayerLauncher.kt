@@ -35,7 +35,7 @@ object PlayerLauncher {
             if (!PlayerQueue.catchup) Store.addRecent(PlayerQueue.playlistId, ch.url)
         } catch (e: ActivityNotFoundException) {
             val name = choices.firstOrNull { it.first == ext }?.second ?: ext
-            Toast.makeText(ctx, "$name is not installed. Playing in VIP Player.", Toast.LENGTH_LONG).show()
+            Toast.makeText(ctx, com.vipplayer.app.ui.Lang.t("$name is not installed. Playing in VIP Player."), Toast.LENGTH_LONG).show()
             internal(ctx)
         }
     }

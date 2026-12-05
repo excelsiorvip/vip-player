@@ -1,0 +1,405 @@
+en	fr	ar	he
+Automatic	Automatique	تلقائي	אוטומטי
+App language	Langue de l'application	لغة التطبيق	שפת האפליקציה
+Home	Accueil	الرئيسية	בית
+Live	Direct	مباشر	שידור חי
+Live TV	TV en direct	البث المباشر	טלוויזיה חיה
+Movies	Films	أفلام	סרטים
+Series	Séries	مسلسلات	סדרות
+Sports	Sports	رياضة	ספורט
+Settings	Paramètres	الإعدادات	הגדרות
+Search	Rechercher	بحث	חיפוש
+Favorites	Favoris	المفضلة	מועדפים
+Favorite	Favoris	المفضلة	מועדפים
+Back	Retour	رجوع	חזרה
+Account	Compte	الحساب	חשבון
+TV guide	Guide TV	دليل البرامج	מדריך שידורים
+Offers	Offres	العروض	מבצעים
+Weather	Météo	الطقس	מזג אוויר
+Exit	Quitter	خروج	יציאה
+Reload	Recharger	إعادة التحميل	טעינה מחדש
+Refresh	Actualiser	تحديث	רענון
+Update	Mettre à jour	تحديث	עדכון
+Update list	Mettre à jour la liste	تحديث القائمة	עדכון הרשימה
+Updating	Mise à jour	جارٍ التحديث	מעדכן
+Updating…	Mise à jour…	جارٍ التحديث…	מעדכן…
+Updating %s…	Mise à jour de %s…	جارٍ تحديث %s…	מעדכן את %s…
+Update failed: %s	Échec de la mise à jour : %s	فشل التحديث: %s	העדכון נכשל: %s
+Playlist updated	Liste mise à jour	تم تحديث القائمة	הרשימה עודכנה
+%s Channels	%s chaînes	%s قناة	%s ערוצים
+%s Titles	%s titres	%s عنوان	%s כותרים
+%s channels	%s chaînes	%s قناة	%s ערוצים
+Expires in	Expire dans	ينتهي خلال	פג תוקף בעוד
+Unlimited	Illimité	غير محدود	ללא הגבלה
+1 day	1 jour	يوم واحد	יום אחד
+%s days	%s jours	%s أيام	%s ימים
+Loading…	Chargement…	جارٍ التحميل…	טוען…
+Could not load: %s	Chargement impossible : %s	تعذّر التحميل: %s	הטעינה נכשלה: %s
+Try again	Réessayer	حاول مجددًا	נסה שוב
+Nothing here	Rien ici	لا يوجد شيء هنا	אין כאן כלום
+No channels	Aucune chaîne	لا توجد قنوات	אין ערוצים
+No results	Aucun résultat	لا توجد نتائج	אין תוצאות
+Cancel	Annuler	إلغاء	ביטול
+Save	Enregistrer	حفظ	שמירה
+Remove	Supprimer	إزالة	הסרה
+Edit	Modifier	تعديل	עריכה
+Delete	Supprimer	حذف	מחיקה
+Options	Options	خيارات	אפשרויות
+Later	Plus tard	لاحقًا	מאוחר יותר
+On	Activé	مفعّل	פועל
+Off	Désactivé	متوقف	כבוי
+Normal	Normal	عادي	רגיל
+Auto	Auto	تلقائي	אוטומטי
+Custom	Personnalisé	مخصص	מותאם אישית
+Custom…	Personnalisé…	مخصص…	מותאם אישית…
+Unknown	Inconnu	غير معروف	לא ידוע
+Watched	Vu	تمت المشاهدة	נצפה
+Playing	En lecture	قيد التشغيل	מתנגן
+All	Tout	الكل	הכול
+All channels	Toutes les chaînes	كل القنوات	כל הערוצים
+All movies	Tous les films	كل الأفلام	כל הסרטים
+All series	Toutes les séries	كل المسلسلات	כל הסדרות
+Recently viewed	Vus récemment	شوهدت مؤخرًا	נצפו לאחרונה
+Recently watched	Vus récemment	شوهدت مؤخرًا	נצפו לאחרונה
+Continue watching	Reprendre	متابعة المشاهدة	המשך צפייה
+Recently added	Ajouts récents	أضيفت مؤخرًا	נוספו לאחרונה
+Locked	Verrouillé	مقفل	נעול
+Search category	Rechercher une catégorie	ابحث عن فئة	חיפוש קטגוריה
+Search channels	Rechercher une chaîne	ابحث عن قناة	חיפוש ערוץ
+Press OK on a channel to preview it.\nPress OK again for full screen.	Appuyez sur OK sur une chaîne pour l'aperçu.\nOK à nouveau pour le plein écran.	اضغط OK على قناة لمعاينتها.\nاضغط OK مرة أخرى لملء الشاشة.	לחצו OK על ערוץ לתצוגה מקדימה.\nOK שוב למסך מלא.
+This channel is not playing right now	Cette chaîne ne diffuse pas pour le moment	هذه القناة لا تعمل حاليًا	הערוץ הזה לא משדר כרגע
+Remove favorite	Retirer des favoris	إزالة من المفضلة	הסרה מהמועדפים
+Add to Favorite	Ajouter aux favoris	أضف إلى المفضلة	הוספה למועדפים
+Full screen	Plein écran	ملء الشاشة	מסך מלא
+Multi-screen	Multi-écran	شاشات متعددة	מסך מפוצל
+No channel %s in this list	Pas de chaîne %s dans cette liste	لا توجد القناة %s في هذه القائمة	אין ערוץ %s ברשימה הזו
+Locked channels. Enter your PIN	Chaînes verrouillées. Entrez votre code	قنوات مقفلة. أدخل الرمز السري	ערוצים נעולים. הזינו את הקוד
+"%s" is locked. Enter your PIN	« %s » est verrouillé. Entrez votre code	«%s» مقفل. أدخل الرمز السري	"%s" נעול. הזינו את הקוד
+Wrong PIN	Code incorrect	رمز خاطئ	קוד שגוי
+Enter 4 digits	Entrez 4 chiffres	أدخل 4 أرقام	הזינו 4 ספרות
+Hidden. Show it again from Settings.	Masquée. Réaffichez-la dans les paramètres.	تم الإخفاء. أظهرها من الإعدادات.	הוסתר. אפשר להציג שוב בהגדרות.
+Hide this category	Masquer cette catégorie	إخفاء هذه الفئة	הסתרת הקטגוריה
+Set a parental PIN in Settings first	Définissez d'abord un code parental dans les paramètres	عيّن رمز الرقابة الأبوية في الإعدادات أولًا	הגדירו קודם קוד הורים בהגדרות
+Locked with your PIN	Verrouillé avec votre code	تم القفل بالرمز السري	ננעל בקוד שלכם
+Unlocked	Déverrouillé	تم الفتح	נפתח
+Remove PIN lock	Retirer le verrouillage	إزالة القفل	הסרת הנעילה
+Lock with PIN	Verrouiller avec un code	قفل برمز سري	נעילה בקוד
+Added to favorites	Ajouté aux favoris	أضيف إلى المفضلة	נוסף למועדפים
+Removed from favorites	Retiré des favoris	أزيل من المفضلة	הוסר מהמועדפים
+Add to favorites	Ajouter aux favoris	أضف إلى المفضلة	הוספה למועדפים
+Remove from favorites	Retirer des favoris	إزالة من المفضلة	הסרה מהמועדפים
+In favorites	Dans les favoris	في المفضلة	במועדפים
+No channels in this category	Aucune chaîne dans cette catégorie	لا توجد قنوات في هذه الفئة	אין ערוצים בקטגוריה הזו
+No information	Pas d'informations	لا توجد معلومات	אין מידע
+Catch-up	Replay	إعادة المشاهدة	צפייה חוזרת
+Category	Catégorie	الفئة	קטגוריה
+Watch live	Regarder en direct	شاهد مباشرة	צפייה בשידור חי
+Watch from the start	Regarder depuis le début	شاهد من البداية	צפייה מההתחלה
+Watch (catch-up)	Regarder (replay)	شاهد (إعادة)	צפייה (צפייה חוזרת)
+Cancel reminder	Annuler le rappel	إلغاء التذكير	ביטול התזכורת
+Remind me	Me le rappeler	ذكّرني	הזכירו לי
+Reminder cancelled	Rappel annulé	تم إلغاء التذكير	התזכורת בוטלה
+You'll get a reminder a minute before it starts	Vous serez prévenu une minute avant le début	ستصلك تذكرة قبل البدء بدقيقة	תקבלו תזכורת דקה לפני ההתחלה
+Cancel recording	Annuler l'enregistrement	إلغاء التسجيل	ביטול ההקלטה
+Record now	Enregistrer maintenant	سجّل الآن	הקלטה עכשיו
+Record	Enregistrer	تسجيل	הקלטה
+Recording cancelled	Enregistrement annulé	تم إلغاء التسجيل	ההקלטה בוטלה
+Recording until %s	Enregistrement jusqu'à %s	تسجيل حتى %s	מקליט עד %s
+Recording scheduled	Enregistrement programmé	تمت جدولة التسجيل	ההקלטה תוזמנה
+Allow "Alarms & reminders" so the recording can start on time	Autorisez « Alarmes et rappels » pour que l'enregistrement démarre à l'heure	اسمح بـ«المنبهات والتذكيرات» ليبدأ التسجيل في موعده	אפשרו "שעונים מעוררים ותזכורות" כדי שההקלטה תתחיל בזמן
+Catch-up is not available for this programme.	Le replay n'est pas disponible pour ce programme.	إعادة المشاهدة غير متاحة لهذا البرنامج.	צפייה חוזרת לא זמינה לתוכנית הזו.
+This playlist has no TV guide link. Add one (an XMLTV link from your provider) in the playlist's settings.	Cette liste n'a pas de lien de guide TV. Ajoutez-en un (lien XMLTV de votre fournisseur) dans les réglages de la liste.	لا يوجد رابط دليل برامج لهذه القائمة. أضف رابط XMLTV من مزودك في إعدادات القائمة.	לרשימה הזו אין קישור למדריך שידורים. הוסיפו קישור XMLTV מהספק בהגדרות הרשימה.
+No title	Sans titre	بدون عنوان	ללא כותרת
+No playlists yet	Aucune liste pour l'instant	لا توجد قوائم بعد	אין עדיין רשימות
+Your provider adds playlists to MAC %s, or add your own.	Votre fournisseur ajoute des listes au MAC %s, ou ajoutez la vôtre.	يضيف مزودك القوائم إلى MAC %s، أو أضف قائمتك.	הספק מוסיף רשימות ל-MAC %s, או הוסיפו רשימה משלכם.
+Add an M3U link or an Xtream Codes login to start.	Ajoutez un lien M3U ou un identifiant Xtream Codes pour commencer.	أضف رابط M3U أو بيانات دخول Xtream Codes للبدء.	הוסיפו קישור M3U או פרטי Xtream Codes כדי להתחיל.
+not loaded yet	pas encore chargée	لم تُحمّل بعد	עדיין לא נטען
+Tip: long-press a playlist, or press Menu on a remote, for options.	Astuce : appui long sur une liste, ou touche Menu de la télécommande, pour les options.	نصيحة: اضغط مطولًا على قائمة أو زر القائمة في جهاز التحكم للخيارات.	טיפ: לחיצה ארוכה על רשימה, או כפתור התפריט בשלט, לאפשרויות.
+Update playlist now	Mettre à jour la liste	حدّث القائمة الآن	עדכון הרשימה עכשיו
+Updated: %s channels	Mise à jour : %s chaînes	تم التحديث: %s قناة	עודכן: %s ערוצים
+Add playlist	Ajouter une liste	إضافة قائمة	הוספת רשימה
+Edit playlist	Modifier la liste	تعديل القائمة	עריכת רשימה
+Xtream Codes login	Identifiant Xtream Codes	دخول Xtream Codes	התחברות Xtream Codes
+M3U link	Lien M3U	رابط M3U	קישור M3U
+Name (optional)	Nom (facultatif)	الاسم (اختياري)	שם (רשות)
+Server URL (e.g. http://host:8080)	Adresse du serveur (ex. http://host:8080)	رابط الخادم (مثال http://host:8080)	כתובת השרת (למשל http://host:8080)
+Username	Nom d'utilisateur	اسم المستخدم	שם משתמש
+Password	Mot de passe	كلمة المرور	סיסמה
+Playlist link (M3U)	Lien de la liste (M3U)	رابط القائمة (M3U)	קישור לרשימה (M3U)
+TV guide link, XMLTV (optional)	Lien du guide TV, XMLTV (facultatif)	رابط دليل البرامج XMLTV (اختياري)	קישור למדריך שידורים, XMLTV (רשות)
+Loading channels…	Chargement des chaînes…	جارٍ تحميل القنوات…	טוען ערוצים…
+Save and load	Enregistrer et charger	حفظ وتحميل	שמירה וטעינה
+Enter the server, username and password	Entrez le serveur, le nom d'utilisateur et le mot de passe	أدخل الخادم واسم المستخدم وكلمة المرور	הזינו שרת, שם משתמש וסיסמה
+Enter a valid http(s) playlist link	Entrez un lien de liste http(s) valide	أدخل رابط قائمة http(s) صالحًا	הזינו קישור http(s) תקין לרשימה
+Enter a valid http(s) TV guide link	Entrez un lien de guide TV http(s) valide	أدخل رابط دليل برامج http(s) صالحًا	הזינו קישור http(s) תקין למדריך
+Wrong username or password	Nom d'utilisateur ou mot de passe incorrect	اسم المستخدم أو كلمة المرور غير صحيحة	שם משתמש או סיסמה שגויים
+Not an Xtream server (unexpected answer)	Ce n'est pas un serveur Xtream (réponse inattendue)	ليس خادم Xtream (رد غير متوقع)	זה לא שרת Xtream (תשובה לא צפויה)
+Account status: %s	État du compte : %s	حالة الحساب: %s	מצב החשבון: %s
+The server refused access (HTTP %s). Check the username and password, or the subscription may have expired.	Le serveur a refusé l'accès (HTTP %s). Vérifiez l'identifiant et le mot de passe, ou l'abonnement a peut-être expiré.	رفض الخادم الوصول (HTTP %s). تحقق من اسم المستخدم وكلمة المرور، أو ربما انتهى الاشتراك.	השרת סירב לגישה (HTTP %s). בדקו שם משתמש וסיסמה, או שהמנוי פג.
+Playlist not found (HTTP 404). Check the link.	Liste introuvable (HTTP 404). Vérifiez le lien.	القائمة غير موجودة (HTTP 404). تحقق من الرابط.	הרשימה לא נמצאה (HTTP 404). בדקו את הקישור.
+The provider's server has a problem (HTTP %s). Try again later.	Le serveur du fournisseur a un problème (HTTP %s). Réessayez plus tard.	يوجد خلل في خادم المزود (HTTP %s). حاول لاحقًا.	יש תקלה בשרת של הספק (HTTP %s). נסו שוב מאוחר יותר.
+No channels found in this playlist	Aucune chaîne trouvée dans cette liste	لم يتم العثور على قنوات في هذه القائمة	לא נמצאו ערוצים ברשימה
+Empty playlist	Liste vide	قائمة فارغة	רשימה ריקה
+Uncategorized	Sans catégorie	بدون فئة	ללא קטגוריה
+Server	Serveur	الخادم	שרת
+Status	État	الحالة	מצב
+ (trial)	 (essai)	 (تجربة)	 (ניסיון)
+Expires	Expire le	ينتهي في	תוקף עד
+Never / not set	Jamais / non défini	أبدًا / غير محدد	אף פעם / לא הוגדר
+Created	Créé le	أنشئ في	נוצר
+Connections	Connexions	الاتصالات	חיבורים
+%s in use of %s allowed	%s utilisées sur %s autorisées	%s مستخدمة من أصل %s مسموحة	%s בשימוש מתוך %s מותרים
+Server time zone	Fuseau horaire du serveur	المنطقة الزمنية للخادم	אזור הזמן של השרת
+Type	Type	النوع	סוג
+Link	Lien	الرابط	קישור
+Switch playlist	Changer de liste	تبديل القائمة	החלפת רשימה
+Add a playlist	Ajouter une liste	إضافة قائمة	הוספת רשימה
+Edit this playlist	Modifier cette liste	تعديل هذه القائمة	עריכת הרשימה
+Free trial	Essai gratuit	تجربة مجانية	ניסיון חינם
+Subscription	Abonnement	الاشتراك	מנוי
+No end date	Sans date de fin	بدون تاريخ انتهاء	ללא תאריך סיום
+Ended	Terminé	انتهى	הסתיים
+day	jour	يوم	יום
+days	jours	أيام	ימים
+and %sh left	et %s h restantes	و%s ساعة متبقية	ועוד %s שעות
+Ends %s	Se termine le %s	ينتهي في %s	מסתיים ב-%s
+Scan to renew	Scannez pour renouveler	امسح للتجديد	סרקו לחידוש
+Code %s	Code %s	الرمز %s	קוד %s
+Device Blocked	Appareil bloqué	الجهاز محظور	המכשיר חסום
+Free Trial Expired	Essai gratuit terminé	انتهت التجربة المجانية	תקופת הניסיון הסתיימה
+Subscription Expired	Abonnement expiré	انتهى الاشتراك	המנוי פג
+Activate Your Device	Activez votre appareil	فعّل جهازك	הפעילו את המכשיר
+Could not reach the server. Check the internet connection.	Serveur injoignable. Vérifiez la connexion internet.	تعذّر الوصول إلى الخادم. تحقق من الاتصال بالإنترنت.	לא ניתן להגיע לשרת. בדקו את החיבור לאינטרנט.
+This device is still blocked.	Cet appareil est toujours bloqué.	هذا الجهاز لا يزال محظورًا.	המכשיר עדיין חסום.
+Not activated yet. It opens by itself as soon as it is.	Pas encore activé. Il s'ouvrira tout seul dès que ce sera fait.	لم يُفعّل بعد. سيفتح تلقائيًا فور التفعيل.	עדיין לא הופעל. ייפתח מעצמו ברגע שיופעל.
+Your free trial has ended. Contact your provider to get a subscription.	Votre essai gratuit est terminé. Contactez votre fournisseur pour vous abonner.	انتهت تجربتك المجانية. تواصل مع مزودك للاشتراك.	תקופת הניסיון הסתיימה. פנו לספק כדי לקבל מנוי.
+Your subscription has ended. Contact your provider to renew it.	Votre abonnement est terminé. Contactez votre fournisseur pour le renouveler.	انتهى اشتراكك. تواصل مع مزودك لتجديده.	המנוי הסתיים. פנו לספק כדי לחדש אותו.
+Contact your provider to use VIP Player on this device.	Contactez votre fournisseur pour utiliser VIP Player sur cet appareil.	تواصل مع مزودك لاستخدام VIP Player على هذا الجهاز.	פנו לספק כדי להשתמש ב-VIP Player במכשיר הזה.
+Share this code to subscribe	Partagez ce code pour vous abonner	شارك هذا الرمز للاشتراك	שתפו את הקוד כדי להירשם
+Share this code to renew	Partagez ce code pour renouveler	شارك هذا الرمز للتجديد	שתפו את הקוד כדי לחדש
+Share Code with Your Provider	Partagez le code avec votre fournisseur	شارك الرمز مع مزودك	שתפו את הקוד עם הספק
+Scan with your phone	Scannez avec votre téléphone	امسح بهاتفك	סרקו עם הטלפון
+QR Code with Provider	QR code vers le fournisseur	رمز QR للتواصل مع المزود	קוד QR לספק
+Contact: %s	Contact : %s	للتواصل: %s	יצירת קשר: %s
+Checking…	Vérification…	جارٍ التحقق…	בודק…
+Your free trial ends soon	Votre essai gratuit se termine bientôt	تجربتك المجانية تنتهي قريبًا	תקופת הניסיון מסתיימת בקרוב
+Your subscription ends soon	Votre abonnement se termine bientôt	اشتراكك ينتهي قريبًا	המנוי מסתיים בקרוב
+It ends today.	Il se termine aujourd'hui.	ينتهي اليوم.	מסתיים היום.
+It ends tomorrow.	Il se termine demain.	ينتهي غدًا.	מסתיים מחר.
+It ends in %s days.	Il se termine dans %s jours.	ينتهي خلال %s أيام.	מסתיים בעוד %s ימים.
+Blocked	Bloqué	محظور	חסום
+Not activated	Non activé	غير مفعّل	לא הופעל
+Expired	Expiré	منتهي	פג תוקף
+Free trial: %s %s left	Essai gratuit : %s %s restants	تجربة مجانية: متبقٍ %s %s	ניסיון חינם: נותרו %s %s
+Active until %s	Actif jusqu'au %s	فعّال حتى %s	פעיל עד %s
+No offers right now. Check back soon.	Aucune offre pour le moment. Revenez bientôt.	لا توجد عروض حاليًا. عد قريبًا.	אין מבצעים כרגע. בדקו שוב בקרוב.
+Update available	Mise à jour disponible	يتوفر تحديث	יש עדכון
+Version %s is required. The app downloads it and opens the installer.	La version %s est requise. L'application la télécharge et ouvre l'installateur.	الإصدار %s مطلوب. سيقوم التطبيق بتنزيله وفتح المثبّت.	נדרשת גרסה %s. האפליקציה תוריד אותה ותפתח את ההתקנה.
+Version %s is ready. The app downloads it and opens the installer.	La version %s est prête. L'application la télécharge et ouvre l'installateur.	الإصدار %s جاهز. سيقوم التطبيق بتنزيله وفتح المثبّت.	גרסה %s מוכנה. האפליקציה תוריד אותה ותפתח את ההתקנה.
+Downloading…	Téléchargement…	جارٍ التنزيل…	מוריד…
+Update now	Mettre à jour	حدّث الآن	עדכון עכשיו
+Allow VIP Player to install updates, then press Update again	Autorisez VIP Player à installer les mises à jour, puis appuyez à nouveau sur Mettre à jour	اسمح لـ VIP Player بتثبيت التحديثات ثم اضغط تحديث مجددًا	אפשרו ל-VIP Player להתקין עדכונים, ואז לחצו שוב על עדכון
+Resume	Reprendre	استئناف	המשך
+Play from start	Lire depuis le début	تشغيل من البداية	הפעלה מההתחלה
+Play	Lire	تشغيل	הפעלה
+Director: %s	Réalisateur : %s	المخرج: %s	במאי: %s
+Trailer	Bande-annonce	الإعلان	טריילר
+Install YouTube to watch trailers	Installez YouTube pour voir les bandes-annonces	ثبّت يوتيوب لمشاهدة الإعلانات	התקינו את YouTube כדי לצפות בטריילרים
+Cast	Distribution	طاقم التمثيل	שחקנים
+No cast information.	Pas d'informations sur la distribution.	لا توجد معلومات عن الطاقم.	אין מידע על השחקנים.
+Add a TMDB key in Settings to see actor photos and their other titles.	Ajoutez une clé TMDB dans les paramètres pour voir les photos des acteurs et leurs autres titres.	أضف مفتاح TMDB في الإعدادات لرؤية صور الممثلين وأعمالهم الأخرى.	הוסיפו מפתח TMDB בהגדרות כדי לראות תמונות שחקנים וכותרים נוספים שלהם.
+Looking in your playlist…	Recherche dans votre liste…	جارٍ البحث في قائمتك…	מחפש ברשימה שלכם…
+Could not load episodes: %s	Impossible de charger les épisodes : %s	تعذّر تحميل الحلقات: %s	לא ניתן לטעון פרקים: %s
+No episodes	Aucun épisode	لا توجد حلقات	אין פרקים
+Season %s	Saison %s	الموسم %s	עונה %s
+Search · %s	Recherche · %s	بحث · %s	חיפוש · %s
+Say a channel, movie or series	Dites une chaîne, un film ou une série	قل اسم قناة أو فيلم أو مسلسل	אמרו שם של ערוץ, סרט או סדרה
+Channels, movies, series	Chaînes, films, séries	قنوات، أفلام، مسلسلات	ערוצים, סרטים, סדרות
+Voice search	Recherche vocale	البحث الصوتي	חיפוש קולי
+Type at least 2 letters	Tapez au moins 2 lettres	اكتب حرفين على الأقل	הקלידו לפחות 2 אותיות
+No favorites yet.\nLong-press (or press Menu on) a channel, movie or series to add it.	Pas encore de favoris.\nAppui long (ou touche Menu) sur une chaîne, un film ou une série pour l'ajouter.	لا توجد مفضلة بعد.\nاضغط مطولًا (أو زر القائمة) على قناة أو فيلم أو مسلسل لإضافته.	אין עדיין מועדפים.\nלחיצה ארוכה (או כפתור התפריט) על ערוץ, סרט או סדרה כדי להוסיף.
+Recordings	Enregistrements	التسجيلات	הקלטות
+No recordings yet.\nOpen the TV guide and press OK on a programme to record it, or use Record in the player menu.	Aucun enregistrement.\nOuvrez le guide TV et appuyez sur OK sur un programme pour l'enregistrer, ou utilisez Enregistrer dans le menu du lecteur.	لا توجد تسجيلات بعد.\nافتح دليل البرامج واضغط OK على برنامج لتسجيله، أو استخدم تسجيل في قائمة المشغل.	אין עדיין הקלטות.\nפתחו את מדריך השידורים ולחצו OK על תוכנית כדי להקליט, או השתמשו בהקלטה בתפריט הנגן.
+Saved on this device in %s	Enregistré sur cet appareil dans %s	محفوظ على هذا الجهاز في %s	נשמר במכשיר הזה ב-%s
+Stop recording	Arrêter l'enregistrement	إيقاف التسجيل	עצירת ההקלטה
+Scheduled	Programmé	مجدول	מתוזמן
+● Recording	● Enregistrement	● جارٍ التسجيل	● מקליט
+Failed	Échec	فشل	נכשל
+Recording	Enregistrement	تسجيل	הקלטה
+Programme reminders	Rappels de programmes	تذكيرات البرامج	תזכורות לתוכניות
+Starting soon	Bientôt	يبدأ قريبًا	מתחיל בקרוב
+Watch	Regarder	شاهد	צפייה
+Reminder: %s	Rappel : %s	تذكير: %s	תזכורת: %s
+%s starts on %s	%s commence sur %s	%s يبدأ على %s	%s מתחיל ב-%s
+Not playing. Your provider may allow fewer screens at once.	Pas de lecture. Votre fournisseur autorise peut-être moins d'écrans à la fois.	لا يعمل. قد يسمح مزودك بعدد أقل من الشاشات في وقت واحد.	לא מתנגן. ייתכן שהספק מאפשר פחות מסכים בו-זמנית.
+Add a channel	Ajouter une chaîne	أضف قناة	הוספת ערוץ
+Sound on	Son activé	الصوت مفعّل	קול פועל
+Screen %s	Écran %s	الشاشة %s	מסך %s
+Stream stalled	Flux bloqué	توقف البث	השידור נתקע
+Connection lost	Connexion perdue	انقطع الاتصال	החיבור אבד
+Stream error	Erreur de flux	خطأ في البث	שגיאת שידור
+%s The channel may be offline.	%s La chaîne est peut-être hors ligne.	%s قد تكون القناة متوقفة.	%s ייתכן שהערוץ לא משדר.
+%s, reconnecting (%s)…	%s, reconnexion (%s)…	%s، جارٍ إعادة الاتصال (%s)…	%s, מתחבר מחדש (%s)…
+Sleep timer: stopped	Minuterie : arrêtée	مؤقت النوم: متوقف	טיימר שינה: נעצר
+Playback speed	Vitesse de lecture	سرعة التشغيل	מהירות הפעלה
+Sleep timer	Minuterie de veille	مؤقت النوم	טיימר שינה
+%s minutes	%s minutes	%s دقيقة	%s דקות
+%s min	%s min	%s د	%s דק'
+Sleep timer off	Minuterie désactivée	تم إيقاف مؤقت النوم	טיימר השינה כבוי
+The player will stop in %s minutes	Le lecteur s'arrêtera dans %s minutes	سيتوقف المشغل خلال %s دقيقة	הנגן ייעצר בעוד %s דקות
+Sleep timer (%s left)	Minuterie (%s restantes)	مؤقت النوم (متبقٍ %s)	טיימר שינה (נותרו %s)
+Subtitles later by	Retarder les sous-titres de	تأخير الترجمة بمقدار	השהיית כתוביות ב-
+No delay	Aucun décalage	بدون تأخير	ללא השהיה
+Subtitle delay	Décalage des sous-titres	تأخير الترجمة	השהיית כתוביות
+Intro skipped	Générique passé	تم تخطي المقدمة	הפתיח דולג
+Skip intro  ›	Passer le générique  ›	تخطي المقدمة  ‹	דילוג על הפתיח  ‹
+Casting is not available on this device	La diffusion n'est pas disponible sur cet appareil	البث إلى التلفاز غير متاح على هذا الجهاز	שידור למסך לא זמין במכשיר הזה
+Playing on your TV. Menu: stop casting	Lecture sur votre TV. Menu : arrêter la diffusion	يعمل على تلفازك. القائمة: إيقاف البث	מתנגן בטלוויזיה. תפריט: עצירת השידור
+Stop casting	Arrêter la diffusion	إيقاف البث	עצירת השידור
+Cast to TV (Chromecast)	Diffuser sur la TV (Chromecast)	بث إلى التلفاز (Chromecast)	שידור לטלוויזיה (Chromecast)
+Next: %s. Press Down to play it	Suivant : %s. Appuyez sur Bas pour le lire	التالي: %s. اضغط للأسفل لتشغيله	הבא: %s. לחצו למטה כדי לנגן
+Finished	Terminé	انتهى	הסתיים
+Resuming from %s	Reprise à %s	الاستئناف من %s	ממשיך מ-%s
+No previous channel yet	Pas encore de chaîne précédente	لا توجد قناة سابقة بعد	אין עדיין ערוץ קודם
+Fit (whole picture)	Ajuster (image entière)	ملاءمة (الصورة كاملة)	התאמה (כל התמונה)
+Zoom (fill, may crop)	Zoom (remplir, peut rogner)	تكبير (ملء، قد يقص)	הגדלה (מילוי, ייתכן חיתוך)
+Stretch	Étirer	تمديد	מתיחה
+Picture: %s	Image : %s	الصورة: %s	תמונה: %s
+Audio track	Piste audio	المسار الصوتي	רצועת שמע
+Subtitles	Sous-titres	الترجمة	כתוביות
+Picture size	Taille de l'image	حجم الصورة	גודל תמונה
+Last channel	Chaîne précédente	القناة السابقة	הערוץ הקודם
+Record this programme	Enregistrer ce programme	سجّل هذا البرنامج	הקלטת התוכנית
+Hide stream info	Masquer les infos du flux	إخفاء معلومات البث	הסתרת פרטי השידור
+Show stream info	Afficher les infos du flux	إظهار معلومات البث	הצגת פרטי השידור
+Picture-in-picture	Image dans l'image	صورة داخل صورة	תמונה בתוך תמונה
+Picture-in-picture is not available on this device	L'image dans l'image n'est pas disponible sur cet appareil	صورة داخل صورة غير متاحة على هذا الجهاز	תמונה בתוך תמונה לא זמינה במכשיר הזה
+Recording until %s. Find it under Recordings.	Enregistrement jusqu'à %s. Retrouvez-le dans Enregistrements.	تسجيل حتى %s. ستجده في التسجيلات.	מקליט עד %s. תמצאו אותו בהקלטות.
+No %s options in this stream	Aucune option %s dans ce flux	لا توجد خيارات %s في هذا البث	אין אפשרויות %s בשידור הזה
+Up next in %s s	À suivre dans %s s	التالي خلال %s ث	הבא בעוד %s שנ'
+OK: play now   ·   Back: keep watching	OK : lire maintenant   ·   Retour : continuer	OK: شغّل الآن   ·   رجوع: تابع المشاهدة	OK: נגן עכשיו   ·   חזרה: המשך צפייה
+Channels	Chaînes	القنوات	ערוצים
+Channel list	Liste des chaînes	قائمة القنوات	רשימת ערוצים
+Previous	Précédent	السابق	הקודם
+Next	Suivant	التالي	הבא
+Next %s  %s	Ensuite %s  %s	التالي %s  %s	הבא %s  %s
+Back 10 seconds	Reculer de 10 secondes	رجوع 10 ثوانٍ	10 שניות אחורה
+Forward 10 seconds	Avancer de 10 secondes	تقديم 10 ثوانٍ	10 שניות קדימה
+Audio, subtitles and more	Audio, sous-titres et plus	الصوت والترجمة والمزيد	שמע, כתוביות ועוד
+Play with	Lire avec	تشغيل باستخدام	הפעלה באמצעות
+VIP Player (built in)	VIP Player (intégré)	VIP Player (المدمج)	VIP Player (מובנה)
+Ask every time	Toujours demander	اسأل في كل مرة	לשאול בכל פעם
+%s is not installed. Playing in VIP Player.	%s n'est pas installé. Lecture dans VIP Player.	%s غير مثبت. التشغيل في VIP Player.	%s לא מותקן. מנגן ב-VIP Player.
+Stream default	Par défaut du flux	افتراضي البث	ברירת המחדל של השידור
+English	Anglais	الإنجليزية	אנגלית
+French	Français	الفرنسية	צרפתית
+Arabic	Arabe	العربية	ערבית
+Spanish	Espagnol	الإسبانية	ספרדית
+German	Allemand	الألمانية	גרמנית
+Italian	Italien	الإيطالية	איטלקית
+Portuguese	Portugais	البرتغالية	פורטוגזית
+Turkish	Turc	التركية	טורקית
+Dutch	Néerlandais	الهولندية	הולנדית
+Russian	Russe	الروسية	רוסית
+Playlists	Listes	القوائم	רשימות
+Automatic playlist update	Mise à jour automatique des listes	التحديث التلقائي للقوائم	עדכון אוטומטי של רשימות
+Update all playlists now	Mettre à jour toutes les listes	حدّث كل القوائم الآن	עדכון כל הרשימות עכשיו
+Downloads fresh lists in the background	Télécharge les listes en arrière-plan	ينزّل القوائم الجديدة في الخلفية	מוריד רשימות חדשות ברקע
+Updating playlists…	Mise à jour des listes…	جارٍ تحديث القوائم…	מעדכן רשימות…
+Languages	Langues	اللغات	שפות
+Preferred audio language	Langue audio préférée	لغة الصوت المفضلة	שפת שמע מועדפת
+Subtitle style	Style des sous-titres	نمط الترجمة	סגנון כתוביות
+Subtitle size	Taille des sous-titres	حجم الترجمة	גודל כתוביות
+Subtitle colour	Couleur des sous-titres	لون الترجمة	צבע כתוביות
+Subtitle background	Fond des sous-titres	خلفية الترجمة	רקע לכתוביות
+Dark box behind the text	Cadre sombre derrière le texte	مربع داكن خلف النص	תיבה כהה מאחורי הטקסט
+Outline only	Contour seulement	حدود فقط	קו מתאר בלבד
+White	Blanc	أبيض	לבן
+Yellow	Jaune	أصفر	צהוב
+Cyan	Cyan	سماوي	טורקיז
+Video player	Lecteur vidéo	مشغل الفيديو	נגן וידאו
+Playback	Lecture	التشغيل	הפעלה
+Autoplay next episode	Lecture auto de l'épisode suivant	تشغيل الحلقة التالية تلقائيًا	הפעלה אוטומטית של הפרק הבא
+On: 15 s countdown in the end credits	Activé : compte à rebours de 15 s au générique	مفعّل: عدّ تنازلي 15 ث في الشارة	פועל: ספירה של 15 שנ' בכתוביות הסיום
+Skip intro button	Bouton Passer le générique	زر تخطي المقدمة	כפתור דילוג על הפתיח
+Skip intro jumps to	Passer le générique va à	تخطي المقدمة ينتقل إلى	הדילוג על הפתיח קופץ אל
+Jumps to %s:%s	Va à %s:%s	ينتقل إلى %s:%s	קופץ אל %s:%s
+Auto frame rate	Fréquence d'images auto	معدل الإطارات التلقائي	קצב פריימים אוטומטי
+On: the TV follows the video's frame rate	Activé : la TV suit la fréquence de la vidéo	مفعّل: يتبع التلفاز معدل إطارات الفيديو	פועל: הטלוויזיה מתאימה את עצמה לקצב הווידאו
+Buffer size	Taille du tampon	حجم التخزين المؤقت	גודל מאגר
+Small	Petit	صغير	קטן
+Large	Grand	كبير	גדול
+Extra large	Très grand	كبير جدًا	גדול מאוד
+Small: starts fastest	Petit : démarrage le plus rapide	صغير: أسرع بدء	קטן: מתחיל הכי מהר
+Large: fewer stalls on weak internet	Grand : moins de coupures sur internet faible	كبير: انقطاعات أقل مع إنترنت ضعيف	גדול: פחות עצירות באינטרנט חלש
+Extra large: most stable, slower start	Très grand : plus stable, démarrage plus lent	كبير جدًا: الأكثر ثباتًا وبدء أبطأ	גדול מאוד: הכי יציב, התחלה איטית יותר
+Auto-reconnect	Reconnexion auto	إعادة الاتصال التلقائي	התחברות מחדש אוטומטית
+3 tries	3 essais	3 محاولات	3 ניסיונות
+8 tries (default)	8 essais (par défaut)	8 محاولات (افتراضي)	8 ניסיונות (ברירת מחדל)
+%s tries	%s essais	%s محاولات	%s ניסיונות
+Keep trying	Toujours réessayer	استمر في المحاولة	להמשיך לנסות
+Decoder	Décodeur	وحدة فك الترميز	מפענח
+Software first	Logiciel d'abord	البرمجي أولًا	תוכנה קודם
+Automatic (hardware)	Automatique (matériel)	تلقائي (العتاد)	אוטומטי (חומרה)
+Automatic (hardware, falls back if it fails)	Automatique (matériel, repli en cas d'échec)	تلقائي (العتاد، مع بديل عند الفشل)	אוטומטי (חומרה, עם גיבוי אם נכשל)
+Software first (fixes some glitchy streams, uses more CPU)	Logiciel d'abord (corrige certains flux, utilise plus le processeur)	البرمجي أولًا (يصلح بعض البث المتقطع، يستهلك معالجًا أكثر)	תוכנה קודם (מתקן חלק מהשידורים התקועים, צורך יותר מעבד)
+User agent	Agent utilisateur	وكيل المستخدم	User agent
+Default (VLC)	Par défaut (VLC)	افتراضي (VLC)	ברירת מחדל (VLC)
+Chrome browser	Navigateur Chrome	متصفح Chrome	דפדפן Chrome
+Smarters-compatible	Compatible Smarters	متوافق مع Smarters	תואם Smarters
+Plain (okhttp)	Simple (okhttp)	بسيط (okhttp)	פשוט (okhttp)
+Custom user agent	Agent utilisateur personnalisé	وكيل مستخدم مخصص	User agent מותאם אישית
+Only change this if your provider asks for a specific one.	Ne changez ceci que si votre fournisseur le demande.	غيّر هذا فقط إذا طلب مزودك ذلك.	שנו זאת רק אם הספק מבקש.
+Parental control	Contrôle parental	الرقابة الأبوية	בקרת הורים
+Parental PIN	Code parental	رمز الرقابة الأبوية	קוד הורים
+On. Select to remove	Activé. Sélectionnez pour retirer	مفعّل. اختر للإزالة	פועל. בחרו כדי להסיר
+Off. Select to set a PIN	Désactivé. Sélectionnez pour définir un code	متوقف. اختر لتعيين رمز	כבוי. בחרו כדי להגדיר קוד
+Choose a 4-digit PIN	Choisissez un code à 4 chiffres	اختر رمزًا من 4 أرقام	בחרו קוד בן 4 ספרות
+PIN set. Long-press a category to lock it.	Code défini. Appui long sur une catégorie pour la verrouiller.	تم تعيين الرمز. اضغط مطولًا على فئة لقفلها.	הקוד הוגדר. לחיצה ארוכה על קטגוריה כדי לנעול אותה.
+Enter your PIN to turn it off	Entrez votre code pour le désactiver	أدخل الرمز لإيقافه	הזינו את הקוד כדי לכבות
+Show hidden categories	Afficher les catégories masquées	إظهار الفئات المخفية	הצגת קטגוריות מוסתרות
+%s hidden	%s masquées	%s مخفية	%s מוסתרות
+All categories are visible again	Toutes les catégories sont à nouveau visibles	كل الفئات ظاهرة مجددًا	כל הקטגוריות גלויות שוב
+Theme	Thème	المظهر	ערכת נושא
+Black & gold	Noir et or	أسود وذهبي	שחור וזהב
+Purple night	Nuit violette	ليل بنفسجي	לילה סגול
+Ocean blue	Bleu océan	أزرق المحيط	כחול אוקיינוס
+Emerald	Émeraude	زمردي	אזמרגד
+Crimson	Pourpre	قرمزي	ארגמן
+Classic dark	Sombre classique	داكن كلاسيكي	כהה קלאסי
+TMDB key (actor photos)	Clé TMDB (photos des acteurs)	مفتاح TMDB (صور الممثلين)	מפתח TMDB (תמונות שחקנים)
+TMDB key	Clé TMDB	مفتاح TMDB	מפתח TMDB
+Your own key	Votre propre clé	مفتاحك الخاص	המפתח שלכם
+Built in. Optional: use your own key	Intégrée. Facultatif : utilisez votre clé	مدمج. اختياري: استخدم مفتاحك	מובנה. רשות: השתמשו במפתח משלכם
+Not set	Non défini	غير محدد	לא הוגדר
+Key	Clé	المفتاح	מפתח
+Backup	Sauvegarde	النسخ الاحتياطي	גיבוי
+Back up	Sauvegarder	نسخ احتياطي	גיבוי
+Restore	Restaurer	استعادة	שחזור
+Saves playlists, favorites, history and settings to a file. Keep it private: it holds your logins	Enregistre listes, favoris, historique et paramètres dans un fichier. Gardez-le privé : il contient vos identifiants	يحفظ القوائم والمفضلة والسجل والإعدادات في ملف. احتفظ به لنفسك: فيه بيانات دخولك	שומר רשימות, מועדפים, היסטוריה והגדרות בקובץ. שמרו אותו בפרטיות: יש בו פרטי ההתחברות
+Loads a backup file	Charge un fichier de sauvegarde	يحمّل ملف نسخة احتياطية	טוען קובץ גיבוי
+Backup saved	Sauvegarde enregistrée	تم حفظ النسخة الاحتياطية	הגיבוי נשמר
+Could not save the backup	Impossible d'enregistrer la sauvegarde	تعذّر حفظ النسخة الاحتياطية	לא ניתן לשמור את הגיבוי
+Backup saved to %s	Sauvegarde enregistrée dans %s	تم حفظ النسخة في %s	הגיבוי נשמר ב-%s
+Restored (%s playlists)	Restauré (%s listes)	تمت الاستعادة (%s قوائم)	שוחזר (%s רשימות)
+Could not restore: %s	Restauration impossible : %s	تعذّرت الاستعادة: %s	השחזור נכשל: %s
+This is not a VIP Player backup file	Ce n'est pas une sauvegarde VIP Player	هذا ليس ملف نسخة احتياطية لـ VIP Player	זה לא קובץ גיבוי של VIP Player
+Start-up	Démarrage	بدء التشغيل	הפעלה
+Open on device start	Ouvrir au démarrage de l'appareil	فتح عند تشغيل الجهاز	פתיחה בהדלקת המכשיר
+Start on the last channel	Démarrer sur la dernière chaîne	البدء على آخر قناة	התחלה בערוץ האחרון
+On: the app opens playing it	Activé : l'application s'ouvre en la lisant	مفعّل: يفتح التطبيق وهو يشغّلها	פועל: האפליקציה נפתחת ומנגנת אותו
+Allow "Display over other apps" so VIP Player can open when the device starts	Autorisez « Superposition sur d'autres applis » pour que VIP Player s'ouvre au démarrage	اسمح بـ«الظهور فوق التطبيقات الأخرى» ليفتح VIP Player عند تشغيل الجهاز	אפשרו "הצגה מעל אפליקציות אחרות" כדי ש-VIP Player ייפתח בהדלקת המכשיר
+Clear cache	Vider le cache	مسح ذاكرة التخزين المؤقت	ניקוי מטמון
+Frees space. Lists and pictures download again	Libère de l'espace. Les listes et images seront retéléchargées	يحرر مساحة. ستُنزّل القوائم والصور مجددًا	מפנה מקום. רשימות ותמונות יורדו שוב
+Cache cleared	Cache vidé	تم مسح الذاكرة المؤقتة	המטמון נוקה
+Device	Appareil	الجهاز	מכשיר
+Device MAC	MAC de l'appareil	عنوان MAC للجهاز	MAC של המכשיר
+Panel server	Serveur du panneau	خادم اللوحة	שרת הפאנל
+Connected to the panel	Connecté au panneau	متصل باللوحة	מחובר לפאנל
+Could not reach the panel	Panneau injoignable	تعذّر الوصول إلى اللوحة	לא ניתן להגיע לפאנל
+Use default	Par défaut	استخدم الافتراضي	ברירת מחדל
+About	À propos	حول	אודות
+Every 12 hours	Toutes les 12 heures	كل 12 ساعة	כל 12 שעות
+Every 24 hours	Toutes les 24 heures	كل 24 ساعة	כל 24 שעות
+Every 2 days	Tous les 2 jours	كل يومين	כל יומיים
+Every %s hours	Toutes les %s heures	كل %s ساعة	כל %s שעות

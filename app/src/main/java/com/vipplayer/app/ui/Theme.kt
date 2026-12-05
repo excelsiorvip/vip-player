@@ -86,7 +86,7 @@ fun VipTheme(content: @Composable () -> Unit) {
             surfaceVariant = VipColors.SurfaceHigh,
             onSurfaceVariant = VipColors.TextDim,
         ),
-        content = content,
+        content = { LangDirection(content) },
     )
 }
 

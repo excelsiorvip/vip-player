@@ -28,7 +28,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -194,16 +193,16 @@ fun HomeScreen(nav: Nav) {
                 Column {
                     MenuItem(Icons.Filled.Refresh, "Update playlist now", firstItem) {
                         close()
-                        Toast.makeText(ctx, "Updating…", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(ctx, com.vipplayer.app.ui.Lang.t("Updating…"), Toast.LENGTH_SHORT).show()
                         scope.launch {
                             try {
                                 val d = Store.load(p, Section.LIVE, refresh = true)
                                 Store.prefetch(p)
-                                Toast.makeText(ctx, "Updated: ${d.channels.size} channels", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(ctx, com.vipplayer.app.ui.Lang.t("Updated: ${d.channels.size} channels"), Toast.LENGTH_SHORT).show()
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
-                                Toast.makeText(ctx, "Update failed: ${e.message}", Toast.LENGTH_LONG).show()
+                                Toast.makeText(ctx, com.vipplayer.app.ui.Lang.t("Update failed: ${e.message}"), Toast.LENGTH_LONG).show()
                             }
                             playlists = Store.playlists()
                         }

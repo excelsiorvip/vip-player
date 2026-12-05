@@ -5,7 +5,7 @@ const $app = document.getElementById('app');
 // Who is signed in: { role: 'admin' } or { role: 'reseller', username, name, credits }.
 let ME = null;
 const isReseller = () => ME?.role === 'reseller';
-const ADMIN_PAGES = ['library', 'offers', 'messages', 'update', 'settings', 'resellers', 'reseller'];
+const ADMIN_PAGES = ['problems', 'library', 'offers', 'messages', 'update', 'settings', 'resellers', 'reseller'];
 
 // ---------- helpers ----------
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -179,6 +179,7 @@ function shell(active, body) {
         ${link('offers', 'Offers')}
         ${link('messages', 'Messages')}
         ${link('update', 'App update')}
+        ${link('problems', 'Problems')}
         ${link('activity', 'Activity')}
         ${link('settings', 'Settings')}`}
       </nav>
@@ -212,6 +213,7 @@ async function route() {
       case 'customers': return await pageCustomers();
       case 'customer': return await pageCustomer(+arg);
       case 'activity': return await pageActivity();
+      case 'problems': return await pageProblems();
       case 'messages': return await pageMessages();
       case 'update': return await pageUpdate();
       case 'settings': return await pageSettings();
@@ -880,6 +882,36 @@ async function pageCustomer(id) {
     route();
   }, 'Add');
   void s;
+}
+
+// ---------- problems ----------
+// Servers whose lists fail to load on customers' devices, and app crashes.
+async function pageProblems() {
+  const r = await api('/reports');
+  const servers = r.servers.length ? `<table class="table"><thead><tr><th>Server</th><th>Last 24 h</th><th>7 days</th><th>Devices</th><th>Last</th><th>Last error</th></tr></thead><tbody>${r.servers.map((x) => `
+    <tr class="${x.day ? 'bad' : ''}"><td class="mono">${esc(x.host || 'Unknown')}</td><td><b>${x.day}</b></td><td>${x.total}</td><td>${x.devices}</td>
+      <td class="small dim nowrap">${esc(ago(x.last))}</td><td class="small">${esc(x.message)}</td></tr>`).join('')}</tbody></table>`
+    : '<div class="dim">No failed list loads in the last 7 days.</div>';
+  const groups = r.crashGroups.length ? `<table class="table"><thead><tr><th>Crash</th><th>Times</th><th>Devices</th><th>Versions</th><th>Last</th></tr></thead><tbody>${r.crashGroups.map((x) => `
+    <tr><td class="small mono">${esc(x.message)}</td><td><b>${x.count}</b></td><td>${x.devices}</td><td class="small">${esc(x.versions || '')}</td>
+      <td class="small dim nowrap">${esc(ago(x.last))}</td></tr>`).join('')}</tbody></table>`
+    : '<div class="dim">No crashes in the last 7 days.</div>';
+  const latest = r.crashes.slice(0, 50).map((c) => `
+    <details class="crash"><summary><span class="small dim nowrap">${esc(new Date(c.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }))}</span>
+      <b>${esc(c.message)}</b> <span class="small dim">${esc(c.model)} · ${esc(c.version)}</span>
+      ${c.code ? ` · <a href="#/device/${encodeURIComponent(c.mac)}">${esc(fmtCode(c.code))}</a>` : ''}</summary>
+      <pre class="small">${esc(c.detail)}</pre></details>`).join('');
+  shell('problems', `
+    <div class="head"><h1 class="grow">Problems</h1><button class="ghost" id="clearreports">Clear all</button></div>
+    <div class="card stack"><h3>Servers with failing lists (7 days)</h3>${servers}</div>
+    <div class="card stack"><h3>Crashes (7 days)</h3>${groups}</div>
+    ${latest ? `<div class="card stack"><h3>Latest crashes</h3>${latest}</div>` : ''}`);
+  document.getElementById('clearreports').onclick = async () => {
+    if (!confirm('Delete all problem reports?')) return;
+    await api('/reports', { method: 'DELETE' });
+    toast('Cleared');
+    route();
+  };
 }
 
 // ---------- activity ----------
