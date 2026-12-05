@@ -118,6 +118,7 @@ fun ContinueWatchingRow(playlist: Playlist, nav: Nav, items: List<ContinueItem>,
                 val live = x.section == Section.LIVE
                 FocusBox(
                     onClick = { openContinue(ctx, playlist, nav, items, i) },
+                    zoom = true,
                     padding = PaddingValues(5.dp),
                     modifier = Modifier.width(if (live) 190.dp else 112.dp),
                 ) { focused ->

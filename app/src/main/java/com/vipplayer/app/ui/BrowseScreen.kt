@@ -158,8 +158,12 @@ fun BrowseScreen(playlist: Playlist, section: Section, nav: Nav) {
         else -> c
     }
 
+    // Back from a movie, a series or the player: the remote lands on the same poster again.
+    var lastOpened by rememberSaveable { mutableStateOf<String?>(null) }
+
     fun open(list: List<Channel>, i: Int) {
         val ch = list[i]
+        lastOpened = ch.url
         if (ch.isSeriesRef) {
             nav.push(Route.Series(playlist, ch))
         } else if (section == Section.MOVIES && playlist.type == PlaylistType.XTREAM) {
@@ -200,10 +204,11 @@ fun BrowseScreen(playlist: Playlist, section: Section, nav: Nav) {
                     onPick = { pick(it) },
                     onLongPick = { menuFor = it },
                     onPreview = { previewCat = it },
+                    autoFocus = lastOpened == null,
                     modifier = Modifier.width(if (section == Section.LIVE) 300.dp else 220.dp).fillMaxHeight(),
                 )
                 Box(Modifier.width(1.dp).fillMaxHeight().background(VipColors.SurfaceHigh))
-                ItemsPane(d, section, cat ?: ALL, query, { query = it }, favs, recent, ::open, ::toggleFav, Modifier.weight(1f), playlist.id, excluded)
+                ItemsPane(d, section, cat ?: ALL, query, { query = it }, favs, recent, ::open, ::toggleFav, Modifier.weight(1f), playlist.id, excluded, lastOpened)
             }
             cat == null -> CategoryPane(
                 d, null, ::label, favs.size, recent.size,
@@ -214,7 +219,7 @@ fun BrowseScreen(playlist: Playlist, section: Section, nav: Nav) {
                 onPreview = null,
                 modifier = Modifier.fillMaxSize(),
             )
-            else -> ItemsPane(d, section, cat, query, { query = it }, favs, recent, ::open, ::toggleFav, Modifier.fillMaxSize(), playlist.id, excluded)
+            else -> ItemsPane(d, section, cat, query, { query = it }, favs, recent, ::open, ::toggleFav, Modifier.fillMaxSize(), playlist.id, excluded, lastOpened)
         }
     } }
     if (framed) {
@@ -341,6 +346,7 @@ private fun CategoryPane(
     onLongPick: (String) -> Unit,
     onPreview: ((String) -> Unit)?,
     modifier: Modifier,
+    autoFocus: Boolean = true,
 ) {
     // "Recently added" when the provider dates its movies and series.
     val hasDates = remember(d) { d.channels.any { it.added > 0 } }
@@ -348,7 +354,7 @@ private fun CategoryPane(
         (if (hasDates) listOf(NEW, ALL, FAV, RECENT) else listOf(ALL, FAV, RECENT)) + d.groups.filter { it !in hidden }
     }
     val first = remember { FocusRequester() }
-    AutoFocus(first)
+    if (autoFocus) AutoFocus(first)
     LazyColumn(modifier, contentPadding = PaddingValues(8.dp)) {
         itemsIndexed(cats, key = { _, c -> c }) { i, c ->
             FocusBox(
@@ -394,6 +400,7 @@ private fun ItemsPane(
     modifier: Modifier,
     playlistId: String,
     excluded: Set<String>,
+    focusUrl: String? = null,
 ) {
     // Plain categories are shown instantly (no copying). Search, Favorites and
     // Recent are computed off the screen thread; typing is debounced.
@@ -430,6 +437,9 @@ private fun ItemsPane(
         }
     }
     val items = direct ?: computed
+    val back = remember { FocusRequester() }
+    val hasBack = focusUrl != null && items.any { it.url == focusUrl }
+    if (hasBack) AutoFocus(back, focusUrl)
     val ctx = LocalContext.current
     val density = LocalDensity.current
     val posterW = with(density) { 140.dp.roundToPx() }
@@ -451,6 +461,7 @@ private fun ItemsPane(
                         FocusBox(
                             onClick = { open(items, i) },
                             onLongClick = { toggleFav(ch) },
+                            focusRequester = if (hasBack && ch.url == focusUrl) back else null,
                             padding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                             modifier = Modifier.fillMaxWidth().height(60.dp).padding(vertical = 2.dp),
                         ) {
@@ -478,6 +489,8 @@ private fun ItemsPane(
                         FocusBox(
                             onClick = { open(items, i) },
                             onLongClick = { toggleFav(ch) },
+                            focusRequester = if (hasBack && ch.url == focusUrl) back else null,
+                            zoom = true,
                             padding = PaddingValues(4.dp),
                         ) {
                             Column {

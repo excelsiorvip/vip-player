@@ -81,7 +81,8 @@ fun SearchScreen(playlist: Playlist, nav: Nav, initial: String = "") {
                 val d = Store.cached(playlist.id, s)
                     ?: runCatching { if (Store.hasCache(playlist.id, s)) Store.load(playlist, s) else null }.getOrNull()
                     ?: continue
-                val hits = d.channels.filter { it.name.contains(q, ignoreCase = true) }
+                // Any word order, accents ignored, small typos accepted; best matches first.
+                val hits = com.vipplayer.app.data.Fuzzy.search(d.channels, q) { it.name }
                 if (hits.isEmpty()) continue
                 out.add(Row2.Header(s, hits.size))
                 val shown = hits.take(MAX_PER_SECTION)

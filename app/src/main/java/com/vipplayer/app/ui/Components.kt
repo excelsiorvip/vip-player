@@ -51,6 +51,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -90,21 +92,39 @@ fun FocusBox(
     shape: Shape = RoundedCornerShape(12.dp),
     background: Color = Color.Transparent,
     padding: PaddingValues = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+    /** Posters and tiles: grow a little and lift when focused. */
+    zoom: Boolean = false,
     content: @Composable BoxScope.(focused: Boolean) -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val scale by androidx.compose.animation.core.animateFloatAsState(
+        if (zoom && focused) 1.06f else 1f,
+        androidx.compose.animation.core.tween(120),
+        label = "focusScale",
+    )
     val currentOnFocused by rememberUpdatedState(onFocused)
-    val bg = when {
-        focused -> VipColors.Accent
-        selected -> VipColors.AccentSoft
-        else -> background
-    }
+    // The highlight fades in and out instead of jumping (short, so holding a key stays snappy).
+    val bg by androidx.compose.animation.animateColorAsState(
+        when {
+            focused -> VipColors.Accent
+            selected -> VipColors.AccentSoft
+            else -> background
+        },
+        androidx.compose.animation.core.tween(90),
+        label = "focusColor",
+    )
     val focusBrush = if (focused && VipColors.Accent2 != VipColors.Accent) {
         Brush.horizontalGradient(listOf(VipColors.Accent, VipColors.Accent2))
     } else {
         null
     }
     var m = modifier
+    if (zoom) {
+        m = m.zIndex(if (focused) 1f else 0f).graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+    }
     if (focusRequester != null) m = m.focusRequester(focusRequester)
     Box(
         m.clip(shape)
