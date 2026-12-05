@@ -1,0 +1,2 @@
+HSPLcom/vipplayer/app/**->**(**)**
+Lcom/vipplayer/app/**;

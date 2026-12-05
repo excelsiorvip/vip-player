@@ -6,17 +6,34 @@ import java.io.BufferedReader
 object M3uParser {
     private val attr = Regex("([a-zA-Z0-9\\-_]+)=\"([^\"]*)\"")
 
-    fun parse(reader: BufferedReader): List<Channel> {
+    /** [onGuideUrl] gets the TV guide link from the "#EXTM3U url-tvg=..." header, when there is one. */
+    fun parse(reader: BufferedReader, onGuideUrl: (String) -> Unit = {}): List<Channel> {
         val out = ArrayList<Channel>(4096)
         var name: String? = null
         var logo = ""
         var group = ""
         var extGrp = ""
+        var epgId = ""
         while (true) {
             val line = (reader.readLine() ?: break).trim()
             if (line.isEmpty()) continue
+            if (line.startsWith("#EXTM3U")) {
+                for (m in attr.findAll(line)) {
+                    val k = m.groupValues[1].lowercase()
+                    if (k == "url-tvg" || k == "x-tvg-url") {
+                        // Several links may be given, separated by commas: the first one is used.
+                        val u = m.groupValues[2].split(',').map { it.trim() }.firstOrNull { it.startsWith("http") }
+                        if (u != null) {
+                            onGuideUrl(u)
+                            break
+                        }
+                    }
+                }
+                continue
+            }
             if (line.startsWith("#EXTINF")) {
                 logo = ""
+                epgId = ""
                 group = ""
                 extGrp = ""
                 var inQuote = false
@@ -37,6 +54,7 @@ object M3uParser {
                         "tvg-logo" -> logo = m.groupValues[2]
                         "group-title" -> group = m.groupValues[2]
                         "tvg-name" -> tvgName = m.groupValues[2]
+                        "tvg-id" -> epgId = m.groupValues[2].trim()
                     }
                 }
                 if (n.isEmpty()) n = tvgName.ifEmpty { "Channel" }
@@ -49,7 +67,7 @@ object M3uParser {
                 val current = name
                 if (current != null) {
                     val g = if (group.isNotEmpty()) group else extGrp
-                    out.add(Channel(current, line, logo, g.ifEmpty { "Uncategorized" }))
+                    out.add(Channel(current, line, logo, g.ifEmpty { "Uncategorized" }, epgId))
                     name = null
                 } else {
                     out.add(Channel(line.substringAfterLast('/'), line, "", "Uncategorized"))

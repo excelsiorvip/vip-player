@@ -103,6 +103,14 @@ fun GuideScreen(playlist: Playlist, startGroup: String?, nav: Nav) {
             error = e.message ?: e.toString()
         }
     }
+    // The whole TV guide file: once it is in memory every row fills in at once.
+    var guideReady by remember { mutableStateOf(com.vipplayer.app.data.Xmltv.peek(playlist) != null) }
+    LaunchedEffect(Unit) {
+        if (!guideReady && Store.hasGuide(playlist)) {
+            runCatching { com.vipplayer.app.data.Xmltv.get(playlist) }
+            guideReady = true
+        }
+    }
     var group by rememberSaveable { mutableStateOf(startGroup) }
     var pickGroup by remember { mutableStateOf(false) }
     var details by remember { mutableStateOf<Pair<Channel, EpgEntry>?>(null) }
@@ -127,7 +135,7 @@ fun GuideScreen(playlist: Playlist, startGroup: String?, nav: Nav) {
     Shell(playlist, nav, ShellTab.GUIDE, "TV guide") {
         val d = data
         when {
-            !Store.hasGuide(playlist) -> Message("The TV guide needs an Xtream Codes login. This playlist is an M3U link, which has no guide yet.")
+            !Store.hasGuide(playlist) -> Message("This playlist has no TV guide link. Add one (an XMLTV link from your provider) in the playlist's settings.")
             error != null -> Message("Could not load: $error")
             d == null -> Loading()
             else -> {
@@ -158,7 +166,7 @@ fun GuideScreen(playlist: Playlist, startGroup: String?, nav: Nav) {
                         TimeRuler(windowStart, windowEnd, now, hScroll, Modifier.weight(1f))
                     }
                     Spacer(Modifier.height(6.dp))
-                    GuideRows(playlist, channels, windowStart, windowEnd, hScroll, onChannel = { play(channels, it) }, onProgramme = { ch, e -> details = ch to e })
+                    GuideRows(playlist, channels, guideReady, windowStart, windowEnd, hScroll, onChannel = { play(channels, it) }, onProgramme = { ch, e -> details = ch to e })
                 }
                 if (pickGroup) {
                     GroupPicker(d, hidden, locked, group, onPick = {
@@ -214,6 +222,7 @@ private fun TimeRuler(windowStart: Long, windowEnd: Long, now: Long, hScroll: Sc
 private fun GuideRows(
     playlist: Playlist,
     channels: List<Channel>,
+    guideReady: Boolean,
     windowStart: Long,
     windowEnd: Long,
     hScroll: ScrollState,
@@ -230,9 +239,9 @@ private fun GuideRows(
     val recordings by Recordings.list.collectAsState()
     LazyColumn(state = rememberLazyListState(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         itemsIndexed(channels, key = { _, c -> c.url }) { i, ch ->
-            var list by remember(ch.url) { mutableStateOf(Store.guideCached(playlist, ch)) }
-            LaunchedEffect(ch.url) {
-                if (list != null) return@LaunchedEffect
+            var list by remember(ch.url, guideReady) { mutableStateOf(Store.guideCached(playlist, ch)) }
+            LaunchedEffect(ch.url, guideReady) {
+                if (list != null && Store.guideComplete(playlist, ch)) return@LaunchedEffect
                 delay(150) // fast scrolling skips rows that pass by
                 list = Store.guide(playlist, ch)
             }

@@ -122,8 +122,12 @@ class XtreamClient(server: String, private val username: String, private val pas
         }
     }
 
-    private class Row(val order: Int, val index: Int, val channel: Channel)
+    private class Row(val index: Int, val catId: String, val channel: Channel)
 
+    /**
+     * Downloads one section. The category names and the item list are fetched at the
+     * same time (one round trip saved on slow servers), both parsed as a stream.
+     */
     fun fetchSection(section: Section): List<Channel> {
         val (catAction, listAction) = when (section) {
             Section.LIVE -> "get_live_categories" to "get_live_streams"
@@ -131,34 +135,41 @@ class XtreamClient(server: String, private val username: String, private val pas
             Section.SERIES -> "get_series_categories" to "get_series"
         }
         val cats = HashMap<String, Pair<String, Int>>()
-        get(mapOf("action" to catAction)) { r ->
-            if (r.peek() != JsonToken.BEGIN_ARRAY) {
-                r.skipValue()
-                return@get
-            }
-            r.beginArray()
-            var order = 0
-            while (r.hasNext()) {
-                if (r.peek() != JsonToken.BEGIN_OBJECT) {
-                    r.skipValue()
-                    continue
-                }
-                var id: String? = null
-                var name: String? = null
-                r.beginObject()
-                while (r.hasNext()) {
-                    when (r.nextName()) {
-                        "category_id" -> id = readStr(r)
-                        "category_name" -> name = readStr(r)
-                        else -> r.skipValue()
+        var catError: Throwable? = null
+        val catThread = Thread {
+            try {
+                get(mapOf("action" to catAction)) { r ->
+                    if (r.peek() != JsonToken.BEGIN_ARRAY) {
+                        r.skipValue()
+                        return@get
                     }
+                    r.beginArray()
+                    var order = 0
+                    while (r.hasNext()) {
+                        if (r.peek() != JsonToken.BEGIN_OBJECT) {
+                            r.skipValue()
+                            continue
+                        }
+                        var id: String? = null
+                        var name: String? = null
+                        r.beginObject()
+                        while (r.hasNext()) {
+                            when (r.nextName()) {
+                                "category_id" -> id = readStr(r)
+                                "category_name" -> name = readStr(r)
+                                else -> r.skipValue()
+                            }
+                        }
+                        r.endObject()
+                        val key = id
+                        if (key != null) cats[key] = (name ?: "Uncategorized") to order++
+                    }
+                    r.endArray()
                 }
-                r.endObject()
-                val key = id
-                if (key != null) cats[key] = (name ?: "Uncategorized") to order++
+            } catch (t: Throwable) {
+                catError = t
             }
-            r.endArray()
-        }
+        }.apply { start() }
 
         val rows = ArrayList<Row>()
         get(mapOf("action" to listAction)) { r ->
@@ -179,6 +190,8 @@ class XtreamClient(server: String, private val username: String, private val pas
                 var cat = ""
                 var icon = ""
                 var ext = "mp4"
+                var epgId = ""
+                var added = 0L
                 r.beginObject()
                 while (r.hasNext()) {
                     when (r.nextName()) {
@@ -191,6 +204,11 @@ class XtreamClient(server: String, private val username: String, private val pas
                             if (!v.isNullOrEmpty()) icon = v
                         }
                         "container_extension" -> ext = (readStr(r) ?: "").ifEmpty { "mp4" }
+                        "epg_channel_id" -> epgId = (readStr(r) ?: "").trim()
+                        "added", "last_modified" -> {
+                            val t = readStr(r)?.toLongOrNull() ?: 0L
+                            if (t > added) added = t
+                        }
                         else -> r.skipValue()
                     }
                 }
@@ -201,19 +219,14 @@ class XtreamClient(server: String, private val username: String, private val pas
                     Section.MOVIES -> "$server/movie/$u/$p/$id.$ext"
                     Section.SERIES -> "series:$id"
                 }
-                val c = cats[cat]
-                rows.add(
-                    Row(
-                        c?.second ?: Int.MAX_VALUE,
-                        index++,
-                        Channel(name.trim().ifEmpty { "Item $id" }, url, icon, c?.first ?: "Uncategorized"),
-                    ),
-                )
+                rows.add(Row(index++, cat, Channel(name.trim().ifEmpty { "Item $id" }, url, icon, "", epgId, added * 1000)))
             }
             r.endArray()
         }
-        rows.sortWith(compareBy<Row>({ it.order }, { it.index }))
-        return rows.map { it.channel }
+        catThread.join()
+        catError?.let { throw it }
+        rows.sortWith(compareBy<Row>({ cats[it.catId]?.second ?: Int.MAX_VALUE }, { it.index }))
+        return rows.map { row -> row.channel.copy(group = cats[row.catId]?.first ?: "Uncategorized") }
     }
 
     private fun getText(params: Map<String, String>): String {

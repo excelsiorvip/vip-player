@@ -136,6 +136,8 @@ private fun AppRoot() {
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
             while (true) {
                 com.vipplayer.app.data.Panel.sync()
+                // Lists older than the chosen interval update quietly while the app stays open.
+                Store.autoRefresh()
                 val locked = com.vipplayer.app.data.Panel.status?.isLocked == true
                 kotlinx.coroutines.delay(if (locked) 5_000L else 30 * 60_000L)
             }

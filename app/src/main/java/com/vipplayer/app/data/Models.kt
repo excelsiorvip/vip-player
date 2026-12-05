@@ -54,11 +54,15 @@ data class Playlist(
     var password: String = "",
     var updatedAt: Long = 0,
     var channelCount: Int = -1,
+    /** TV guide (XMLTV) link; for M3U lists it comes from the playlist header (url-tvg). */
+    var epgUrl: String = "",
+    /** The guide link the playlist itself gave, so a link typed in by hand is never replaced. */
+    var autoEpgUrl: String = "",
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("name", name).put("type", type.name)
         .put("url", url).put("server", server).put("username", username).put("password", password)
-        .put("updatedAt", updatedAt).put("channelCount", channelCount)
+        .put("updatedAt", updatedAt).put("channelCount", channelCount).put("epgUrl", epgUrl).put("autoEpgUrl", autoEpgUrl)
 
     companion object {
         fun fromJson(j: JSONObject) = Playlist(
@@ -71,12 +75,25 @@ data class Playlist(
             password = j.optString("password"),
             updatedAt = j.optLong("updatedAt"),
             channelCount = j.optInt("channelCount", -1),
+            epgUrl = j.optString("epgUrl"),
+            autoEpgUrl = j.optString("autoEpgUrl"),
         )
     }
 }
 
-/** One playable item (channel, movie or episode), or a series reference ("series:<id>"). */
-data class Channel(val name: String, val url: String, val logo: String, val group: String) {
+/**
+ * One playable item (channel, movie or episode), or a series reference ("series:<id>").
+ * [epgId]: the channel's id in the provider's TV guide (tvg-id / epg_channel_id).
+ * [added]: when the provider added a movie or series (epoch ms), 0 = unknown.
+ */
+data class Channel(
+    val name: String,
+    val url: String,
+    val logo: String,
+    val group: String,
+    val epgId: String = "",
+    val added: Long = 0,
+) {
     val isSeriesRef: Boolean get() = url.startsWith("series:")
 }
 

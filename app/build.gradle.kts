@@ -81,17 +81,21 @@ android {
 }
 
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
+    val composeBom = platform("androidx.compose:compose-bom:2025.05.01")
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
-    implementation("androidx.activity:activity-compose:1.9.3")
-    implementation("androidx.core:core-ktx:1.15.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    implementation("androidx.activity:activity-compose:1.10.1")
+    implementation("androidx.core:core-ktx:1.16.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.1")
+    // Installs the startup profile (src/main/baseline-prof.txt) on sideloaded installs too,
+    // so the app opens and scrolls fast from the first launch on slow TV boxes.
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
 
-    val media3 = "1.5.1"
+    // Newest versions that still run on Android 5.0 (later ones need Android 6.0).
+    val media3 = "1.6.1"
     implementation("androidx.media3:media3-exoplayer:$media3")
     implementation("androidx.media3:media3-exoplayer-hls:$media3")
     implementation("androidx.media3:media3-exoplayer-dash:$media3")
@@ -105,8 +109,10 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     // QR codes on the activation screen (pure Java, no Play services).
     implementation("com.google.zxing:core:3.5.3")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+    // XML parser for the TV guide tests (Android has its own on the device).
+    testImplementation("net.sf.kxml:kxml2:2.3.0")
 }

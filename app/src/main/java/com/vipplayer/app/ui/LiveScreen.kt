@@ -54,6 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -119,12 +120,24 @@ fun LiveScreen(playlist: Playlist, nav: Nav, sportsOnly: Boolean = false) {
     var data by remember { mutableStateOf(prep(Store.cached(playlist.id, section))) }
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
+    // Updated in the background (automatic update): show the new list in place.
+    val listsVersion by Store.listsVersion.collectAsState()
+    var shownRaw by remember { mutableStateOf(Store.cached(playlist.id, section)) }
+    LaunchedEffect(listsVersion) {
+        val fresh = Store.cached(playlist.id, section) ?: return@LaunchedEffect
+        if (data != null && fresh !== shownRaw) {
+            shownRaw = fresh
+            data = withContext(Dispatchers.Default) { prep(fresh) }
+        }
+    }
     LaunchedEffect(reload) {
         if (data != null && reload == 0) return@LaunchedEffect
         error = null
         if (reload > 0) data = null
         try {
-            data = prep(Store.load(playlist, section, refresh = reload > 0))
+            val raw = Store.load(playlist, section, refresh = reload > 0)
+            shownRaw = raw
+            data = prep(raw)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

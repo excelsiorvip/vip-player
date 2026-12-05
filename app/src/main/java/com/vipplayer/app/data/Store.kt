@@ -32,6 +32,15 @@ object Store {
     private val seriesCache = ConcurrentHashMap<String, SeriesDetails>()
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    /**
+     * Goes up each time a list is downloaded again (Refresh or the automatic update).
+     * Open screens watch it and swap in the new list without reloading the screen.
+     */
+    val listsVersion = kotlinx.coroutines.flow.MutableStateFlow(0)
+
+    /** Where saved lists and the TV guide are kept. */
+    internal val cacheDir: File get() = dir
+
     fun init(context: Context) {
         prefs = context.getSharedPreferences("vip", Context.MODE_PRIVATE)
         dir = File(context.filesDir, "cache").apply { mkdirs() }
@@ -110,6 +119,7 @@ object Store {
             file(id, it).delete()
         }
         posCache.remove(id)
+        Xmltv.forget(id)
         prefs.edit().remove("fav_$id").remove("recent_$id").remove("pos_$id").apply()
     }
 
@@ -140,6 +150,7 @@ object Store {
         }
         val d = download(p, s)
         memory[key(p.id, s)] = d
+        listsVersion.value++
         if (s == Section.LIVE) {
             p.updatedAt = System.currentTimeMillis()
             p.channelCount = d.channels.size
@@ -179,7 +190,15 @@ object Store {
                         null
                     } else {
                         val body = res.body ?: throw IOException("Empty playlist")
-                        body.charStream().buffered(1 shl 16).use { M3uParser.parse(it) }
+                        body.charStream().buffered(1 shl 16).use { reader ->
+                            M3uParser.parse(reader) { guide ->
+                                // The playlist names its TV guide: remember it (unless one was typed in).
+                                if (p.epgUrl.isBlank() || p.epgUrl == p.autoEpgUrl) {
+                                    p.epgUrl = guide
+                                    p.autoEpgUrl = guide
+                                }
+                            }
+                        }
                     }
                 }
                 if (all != null) break
@@ -200,6 +219,7 @@ object Store {
                 writeCache(file(p.id, sec), list)
                 memory[key(p.id, sec)] = ChannelData(list)
             }
+            if (p.epgUrl.isNotBlank()) upsert(p)
             memory.getValue(key(p.id, s))
         }
         PlaylistType.XTREAM -> {
@@ -223,7 +243,9 @@ object Store {
                 w.append(clean(c.name)).append('\t')
                     .append(clean(c.logo)).append('\t')
                     .append(clean(c.group)).append('\t')
-                    .append(clean(c.url)).append('\n')
+                    .append(clean(c.url)).append('\t')
+                    .append(clean(c.epgId)).append('\t')
+                    .append(c.added.toString()).append('\n')
             }
         }
         if (!tmp.renameTo(f)) {
@@ -237,8 +259,12 @@ object Store {
         f.bufferedReader(Charsets.UTF_8, 1 shl 16).use { r ->
             while (true) {
                 val line = r.readLine() ?: break
-                val a = line.split('\t', limit = 4)
-                if (a.size == 4) out.add(Channel(a[0], a[3], a[1], a[2]))
+                // name, logo, group, url[, guide id, date added]: older caches have the first four only.
+                val a = line.split('\t', limit = 6)
+                when {
+                    a.size >= 6 -> out.add(Channel(a[0], a[3], a[1], a[2], a[4], a[5].toLongOrNull() ?: 0L))
+                    a.size >= 4 -> out.add(Channel(a[0], a[3], a[1], a[2]))
+                }
             }
         }
         return out
@@ -264,9 +290,19 @@ object Store {
     private class EpgCache(val at: Long, val list: List<EpgEntry>)
     private val epgCache = ConcurrentHashMap<String, EpgCache>()
 
-    /** Now/next programmes for a live channel; cached for 10 minutes. Empty when unavailable. */
+    /**
+     * Now/next programmes for a live channel. The downloaded TV guide (XMLTV) answers at once
+     * when it has the channel; otherwise Xtream servers are asked (cached for 10 minutes).
+     */
     suspend fun epg(p: Playlist, channel: Channel): List<EpgEntry> = withContext(Dispatchers.IO) {
-        if (p.type != PlaylistType.XTREAM || !channel.url.contains("/live/")) return@withContext emptyList()
+        Xmltv.peek(p)?.entries(channel)?.takeIf { it.isNotEmpty() }?.let { return@withContext it }
+        if (p.type != PlaylistType.XTREAM) {
+            // M3U: the guide file is the only source; it is loaded once in the background.
+            if (!hasGuide(p)) return@withContext emptyList()
+            return@withContext runCatching { Xmltv.get(p) }.getOrNull()?.entries(channel) ?: emptyList()
+        }
+        if (!channel.url.contains("/live/")) return@withContext emptyList()
+        Xmltv.warm(p)
         val k = "${p.id}/${channel.url}"
         val now = System.currentTimeMillis()
         epgCache[k]?.takeIf { now - it.at < 10 * 60_000 }?.let { return@withContext it.list }
@@ -280,17 +316,31 @@ object Store {
     private val guideCache = ConcurrentHashMap<String, EpgCache>()
     private val guideGate = Semaphore(4)
 
-    fun guideCached(p: Playlist, channel: Channel): List<EpgEntry>? = guideCache["${p.id}/${channel.url}"]?.list
+    /**
+     * What the guide grid can show right away: the server's own guide when it was already
+     * fetched, otherwise the downloaded TV guide file. Null = nothing yet.
+     */
+    fun guideCached(p: Playlist, channel: Channel): List<EpgEntry>? =
+        guideCache["${p.id}/${channel.url}"]?.list ?: Xmltv.peek(p)?.entries(channel)
 
-    /** The guide can show this playlist (Xtream only for now). */
-    fun hasGuide(p: Playlist): Boolean = p.type == PlaylistType.XTREAM
+    /** True when [guide] has nothing better to add to [guideCached] (no request needed). */
+    fun guideComplete(p: Playlist, channel: Channel): Boolean =
+        p.type != PlaylistType.XTREAM || guideCache.containsKey("${p.id}/${channel.url}")
+
+    /** The guide can show this playlist: Xtream logins, and M3U lists with a TV guide link. */
+    fun hasGuide(p: Playlist): Boolean = p.type == PlaylistType.XTREAM || p.epgUrl.isNotBlank()
 
     /**
-     * Full guide of a live channel for the TV guide grid, with catch-up flags.
-     * At most 4 requests at a time; cached for 30 minutes.
+     * Full guide of a live channel for the TV guide grid. Xtream servers are asked per channel
+     * (that answer has the catch-up flags), at most 4 at a time, cached for 30 minutes; the
+     * TV guide file fills in when the server has nothing.
      */
     suspend fun guide(p: Playlist, channel: Channel): List<EpgEntry> {
-        if (!hasGuide(p) || !channel.url.contains("/live/")) return emptyList()
+        if (!hasGuide(p)) return emptyList()
+        if (p.type != PlaylistType.XTREAM) {
+            return withContext(Dispatchers.IO) { runCatching { Xmltv.get(p) }.getOrNull()?.entries(channel) ?: emptyList() }
+        }
+        if (!channel.url.contains("/live/")) return emptyList()
         val k = "${p.id}/${channel.url}"
         val now = System.currentTimeMillis()
         guideCache[k]?.takeIf { now - it.at < 30 * 60_000 }?.let { return it.list }
@@ -300,7 +350,7 @@ object Store {
                 runCatching {
                     XtreamClient(p.server, p.username, p.password).fullEpg(streamIdOf(channel.url))
                 }.getOrDefault(emptyList())
-            }
+            }.ifEmpty { Xmltv.peek(p)?.entries(channel) ?: emptyList() }
             guideCache[k] = EpgCache(System.currentTimeMillis(), list)
             list
         }
@@ -387,7 +437,7 @@ object Store {
     // ------------------------------------------------------------- settings
 
     var autoRefreshHours: Int
-        get() = prefs.getInt("auto_refresh_h", 24)
+        get() = prefs.getInt("auto_refresh_h", 12)
         set(v) = prefs.edit().putInt("auto_refresh_h", v).apply()
 
     /** ISO language code, or "" for the stream's default. */
@@ -536,6 +586,8 @@ object Store {
         return n
     }
 
+    private val refreshing: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
     /** Refreshes playlists older than the chosen interval, quietly in the background. */
     fun autoRefresh() {
         val hours = autoRefreshHours
@@ -543,9 +595,16 @@ object Store {
         val now = System.currentTimeMillis()
         for (p in playlists()) {
             if (now - p.updatedAt < hours * 3_600_000L) continue
+            if (!refreshing.add(p.id)) continue
             scope.launch {
-                runCatching { load(p, Section.LIVE, refresh = true) }
-                prefetch(p)
+                try {
+                    runCatching { load(p, Section.LIVE, refresh = true) }
+                    if (p.type == PlaylistType.XTREAM) {
+                        for (s in listOf(Section.MOVIES, Section.SERIES)) runCatching { load(p, s, refresh = true) }
+                    }
+                } finally {
+                    refreshing.remove(p.id)
+                }
             }
         }
     }
@@ -565,6 +624,8 @@ object Store {
         seriesCache.clear()
         movieCache.clear()
         epgCache.clear()
+        guideCache.clear()
+        Xmltv.clear()
         dir.listFiles()?.forEach { it.delete() }
         context.cacheDir.resolve("images").deleteRecursively()
         context.cacheDir.resolve("updates").deleteRecursively()
