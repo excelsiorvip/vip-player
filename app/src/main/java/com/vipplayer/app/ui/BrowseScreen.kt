@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -37,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -78,6 +80,10 @@ import kotlinx.coroutines.CancellationException
 private const val ALL = "\u0000all"
 private const val FAV = "\u0000fav"
 private const val RECENT = "\u0000recent"
+private const val NEW = "\u0000new"
+
+/** How many titles "Recently added" shows. */
+private const val NEW_MAX = 300
 
 @Composable
 fun BrowseScreen(playlist: Playlist, section: Section, nav: Nav) {
@@ -85,6 +91,12 @@ fun BrowseScreen(playlist: Playlist, section: Section, nav: Nav) {
     var data by remember { mutableStateOf(Store.cached(playlist.id, section)) }
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
+    // Updated in the background (automatic update): show the new list in place.
+    val listsVersion by Store.listsVersion.collectAsState()
+    LaunchedEffect(listsVersion) {
+        val fresh = Store.cached(playlist.id, section) ?: return@LaunchedEffect
+        if (data != null && fresh !== data) data = fresh
+    }
     LaunchedEffect(reload) {
         if (data != null && reload == 0) return@LaunchedEffect
         error = null
@@ -142,6 +154,7 @@ fun BrowseScreen(playlist: Playlist, section: Section, nav: Nav) {
         ALL -> if (section == Section.LIVE) "All channels" else "All ${section.label.lowercase()}"
         FAV -> "Favorites"
         RECENT -> if (section == Section.LIVE) "Recently watched" else "Continue watching"
+        NEW -> "Recently added"
         else -> c
     }
 
@@ -329,14 +342,18 @@ private fun CategoryPane(
     onPreview: ((String) -> Unit)?,
     modifier: Modifier,
 ) {
-    val cats = remember(d, hidden) { listOf(ALL, FAV, RECENT) + d.groups.filter { it !in hidden } }
+    // "Recently added" when the provider dates its movies and series.
+    val hasDates = remember(d) { d.channels.any { it.added > 0 } }
+    val cats = remember(d, hidden) {
+        (if (hasDates) listOf(NEW, ALL, FAV, RECENT) else listOf(ALL, FAV, RECENT)) + d.groups.filter { it !in hidden }
+    }
     val first = remember { FocusRequester() }
     AutoFocus(first)
     LazyColumn(modifier, contentPadding = PaddingValues(8.dp)) {
         itemsIndexed(cats, key = { _, c -> c }) { i, c ->
             FocusBox(
                 onClick = { onPick(c) },
-                onLongClick = if (c == ALL || c == FAV || c == RECENT) null else ({ onLongPick(c) }),
+                onLongClick = if (c.startsWith("\u0000")) null else ({ onLongPick(c) }),
                 onFocused = onPreview?.let { f -> { f(c) } },
                 selected = c == selected,
                 focusRequester = if (i == 0) first else null,
@@ -345,13 +362,15 @@ private fun CategoryPane(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (c == FAV) Icon(Icons.Filled.Star, null, Modifier.size(18.dp).padding(end = 2.dp))
                     if (c == RECENT) Icon(Icons.Filled.History, null, Modifier.size(18.dp).padding(end = 2.dp))
-                    if (c == FAV || c == RECENT) Spacer(Modifier.width(8.dp))
+                    if (c == NEW) Icon(Icons.Filled.NewReleases, null, Modifier.size(18.dp).padding(end = 2.dp))
+                    if (c == FAV || c == RECENT || c == NEW) Spacer(Modifier.width(8.dp))
                     if (c in locked) Icon(Icons.Filled.Lock, "Locked", Modifier.size(16.dp).padding(end = 4.dp))
                     Text(label(c), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     val n = when (c) {
                         ALL -> d.channels.size
                         FAV -> favCount
                         RECENT -> recentCount
+                        NEW -> minOf(NEW_MAX, d.channels.count { it.added > 0 })
                         else -> d.byGroup[c]?.size ?: 0
                     }
                     Text("$n", fontSize = 12.sp, color = VipColors.TextDim)
@@ -379,7 +398,7 @@ private fun ItemsPane(
     // Plain categories are shown instantly (no copying). Search, Favorites and
     // Recent are computed off the screen thread; typing is debounced.
     val q = query.trim().lowercase()
-    val direct: List<Channel>? = if (q.isEmpty() && cat != FAV && cat != RECENT && (cat != ALL || excluded.isEmpty())) {
+    val direct: List<Channel>? = if (q.isEmpty() && cat != FAV && cat != RECENT && cat != NEW && (cat != ALL || excluded.isEmpty())) {
         if (cat == ALL) d.channels else d.byGroup[cat] ?: emptyList()
     } else {
         null
@@ -393,6 +412,7 @@ private fun ItemsPane(
             val base = when (cat) {
                 ALL -> all
                 FAV -> all.filter { it.url in favs }
+                NEW -> all.filter { it.added > 0 }.sortedByDescending { it.added }.take(NEW_MAX)
                 RECENT -> {
                     val byUrl = HashMap<String, Channel>(d.channels.size * 2)
                     for (c in all) byUrl.putIfAbsent(c.url, c)

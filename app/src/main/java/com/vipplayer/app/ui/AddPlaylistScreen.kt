@@ -51,6 +51,8 @@ fun AddPlaylistScreen(edit: Playlist?, nav: Nav) {
     var server by rememberSaveable { mutableStateOf(edit?.server ?: "") }
     var user by rememberSaveable { mutableStateOf(edit?.username ?: "") }
     var pass by rememberSaveable { mutableStateOf(edit?.password ?: "") }
+    // TV guide link typed by hand; empty = the one the provider gives.
+    var epg by rememberSaveable { mutableStateOf(edit?.epgUrl?.takeIf { it != edit.autoEpgUrl } ?: "") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -87,6 +89,10 @@ fun AddPlaylistScreen(edit: Playlist?, nav: Nav) {
                 p.server = if (isX) XtreamClient.normalize(server) else ""
                 p.username = user.trim()
                 p.password = pass.trim()
+                val newEpg = epg.trim().ifEmpty { p.autoEpgUrl }
+                require(newEpg.isEmpty() || newEpg.startsWith("http")) { "Enter a valid http(s) TV guide link" }
+                if (newEpg != p.epgUrl) com.vipplayer.app.data.Xmltv.forget(p.id)
+                p.epgUrl = newEpg
                 // Download, parse and cache now, so opening it later is instant.
                 Store.load(p, Section.LIVE, refresh = true)
                 Store.upsert(p)
@@ -134,6 +140,7 @@ fun AddPlaylistScreen(edit: Playlist?, nav: Nav) {
                 } else {
                     TvTextField(url, { url = it }, "Playlist link (M3U)", keyboardType = KeyboardType.Uri)
                 }
+                TvTextField(epg, { epg = it }, "TV guide link, XMLTV (optional)", keyboardType = KeyboardType.Uri)
                 error?.let { Text(it, color = Color(0xFFFF8A80)) }
                 FocusBox(
                     onClick = { save() },
