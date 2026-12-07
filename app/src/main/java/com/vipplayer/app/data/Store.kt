@@ -183,7 +183,8 @@ object Store {
         }
     }
 
-    private fun download(p: Playlist, s: Section): ChannelData = when (p.type) {
+    private fun download(p: Playlist, s: Section): ChannelData {
+        return when (p.type) {
         PlaylistType.M3U -> {
             var all: List<Channel>? = null
             var lastCode = 0
@@ -242,6 +243,7 @@ object Store {
             val list = XtreamClient(p.server, p.username, p.password).fetchSection(s)
             writeCache(file(p.id, s), list)
             ChannelData(list)
+        }
         }
     }
 
