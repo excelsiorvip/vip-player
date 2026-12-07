@@ -187,7 +187,8 @@ object Store {
         PlaylistType.M3U -> {
             var all: List<Channel>? = null
             var lastCode = 0
-            for (agent in FALLBACK_AGENTS) {
+            // The agent picked in Settings first, then the common ones.
+            for (agent in (listOf(userAgent) + FALLBACK_AGENTS).filter { it.isNotBlank() }.distinct()) {
                 val req = Request.Builder().url(p.url.trim()).header("User-Agent", agent).build()
                 all = Net.client.newCall(req).execute().use { res ->
                     if (!res.isSuccessful) {
@@ -208,7 +209,17 @@ object Store {
                 }
                 if (all != null) break
             }
-            if (all == null) throw IOException(httpErrorMessage(lastCode))
+            if (all == null) {
+                // Refused, but it is an Xtream link: the provider's API usually still answers.
+                val x = p.asXtreamIfPossible()
+                if (x.type == PlaylistType.XTREAM) {
+                    val list = runCatching { XtreamClient(x.server, x.username, x.password).fetchSection(s) }
+                        .getOrElse { throw IOException(httpErrorMessage(lastCode)) }
+                    writeCache(file(p.id, s), list)
+                    return ChannelData(list)
+                }
+                throw IOException(httpErrorMessage(lastCode))
+            }
             if (all.isEmpty()) throw IOException("No channels found in this playlist")
             // One download fills all three sections.
             val split = Section.entries.associateWith { ArrayList<Channel>() }
