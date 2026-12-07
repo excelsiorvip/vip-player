@@ -64,6 +64,13 @@ fun HomeScreen(nav: Nav) {
     val ctx = LocalContext.current
     val first = remember { FocusRequester() }
     AutoFocus(first)
+    // Opened from Settings or the rail ("Change playlist") rather than as the first screen.
+    val isRoot = LocalBack.current == null
+    // Picking a playlist makes it the app's start: Back from its home leaves the app.
+    val open: (Playlist) -> Unit = { p ->
+        Store.lastPlaylistId = p.id
+        nav.reset(Route.Dashboard(p))
+    }
     LaunchedEffect(Unit) {
         Store.warm(playlists)
         Store.autoRefresh()
@@ -72,8 +79,11 @@ fun HomeScreen(nav: Nav) {
     val panelRevision = com.vipplayer.app.data.Panel.revision
     LaunchedEffect(panelRevision) {
         if (panelRevision > 0) {
+            val before = playlists
             playlists = Store.playlists()
             Store.warm(playlists)
+            // The provider just added the first playlist: go straight in.
+            if (isRoot && before.isEmpty()) playlists.singleOrNull()?.let(open)
         }
     }
 
@@ -134,7 +144,7 @@ fun HomeScreen(nav: Nav) {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 itemsIndexed(playlists, key = { _, p -> p.id }) { i, p ->
                     FocusBox(
-                        onClick = { nav.push(Route.Dashboard(p)) },
+                        onClick = { open(p) },
                         onLongClick = { menuFor = p },
                         focusRequester = if (i == 0) first else null,
                         background = VipColors.Surface,
@@ -150,7 +160,13 @@ fun HomeScreen(nav: Nav) {
                             )
                             Spacer(Modifier.width(16.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(p.name, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(p.name, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                                    if (!isRoot && p.id == Store.lastPlaylistId) {
+                                        Spacer(Modifier.width(10.dp))
+                                        Text("Current", fontSize = 12.sp, color = VipColors.Accent, fontWeight = FontWeight.Bold)
+                                    }
+                                }
                                 Spacer(Modifier.height(4.dp))
                                 val kind = if (p.type == PlaylistType.XTREAM) "Xtream" else "M3U"
                                 val count = if (p.channelCount < 0) "not loaded yet" else "${p.channelCount} channels"
@@ -224,6 +240,11 @@ fun HomeScreen(nav: Nav) {
                             close()
                             Store.delete(p.id)
                             playlists = Store.playlists()
+                            // The open playlist is gone: nothing to go back to.
+                            if (p.id == Store.lastPlaylistId) {
+                                Store.lastPlaylistId = ""
+                                if (!isRoot) nav.reset(Route.Home)
+                            }
                         }
                     }
                 }
