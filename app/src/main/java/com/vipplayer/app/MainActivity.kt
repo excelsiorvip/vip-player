@@ -65,7 +65,19 @@ class Nav(
     val replace: (Route) -> Unit,
     /** Go back to the first screen that matches. */
     val popTo: ((Route) -> Boolean) -> Unit,
+    /** Throw the whole history away and start again from this screen. */
+    val reset: (Route) -> Unit,
 )
+
+/**
+ * The first screen: the playlist chosen last, so opening the app again goes straight to
+ * its home. The playlist list only shows while none has been chosen (or the only one).
+ */
+private fun startRoute(): Route {
+    val all = Store.playlists()
+    val p = all.firstOrNull { it.id == Store.lastPlaylistId } ?: all.singleOrNull()
+    return if (p != null) Route.Dashboard(p) else Route.Home
+}
 
 /** A voice search or TV home screen link waiting to be opened by [AppRoot]. */
 object Incoming {
@@ -113,7 +125,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun AppRoot() {
-    val stack = remember { mutableStateListOf<Route>(Route.Home) }
+    val stack = remember { mutableStateListOf(startRoute()) }
     val holder = rememberSaveableStateHolder()
     val nav = remember {
         Nav(
@@ -135,6 +147,11 @@ private fun AppRoot() {
                     stack.removeAt(stack.lastIndex)
                     holder.removeState(depth)
                 }
+            },
+            reset = { route ->
+                for (depth in stack.size downTo 1) holder.removeState(depth)
+                stack.clear()
+                stack.add(route)
             },
         )
     }
@@ -200,7 +217,7 @@ private fun AppRoot() {
                 is Route.Movie -> MovieScreen(top.playlist, top.movie, nav)
                 is Route.Actor -> com.vipplayer.app.ui.ActorScreen(top.playlist, top.tv, top.person, nav)
                 is Route.Search -> SearchScreen(top.playlist, nav, top.initial)
-                Route.Settings -> SettingsScreen()
+                Route.Settings -> SettingsScreen(nav)
             }
           }
           }
@@ -219,8 +236,7 @@ private suspend fun handleIncoming(ctx: android.content.Context, intent: android
         intent.action == android.content.Intent.ACTION_SEARCH ||
             intent.action == android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH ||
             intent.action == "com.google.android.gms.actions.SEARCH_ACTION" -> {
-            nav.popTo { it is Route.Home }
-            nav.push(Route.Dashboard(p))
+            nav.reset(Route.Dashboard(p))
             nav.push(Route.Search(p, query.orEmpty()))
         }
         intent.data?.scheme == com.vipplayer.app.background.DeepLink.SCHEME && intent.data?.host == "open" -> {
@@ -232,8 +248,7 @@ private suspend fun handleIncoming(ctx: android.content.Context, intent: android
             val ch = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 list.channels.firstOrNull { com.vipplayer.app.background.DeepLink.key(it.url) == key }
             } ?: return
-            nav.popTo { it is Route.Home }
-            nav.push(Route.Dashboard(pl))
+            nav.reset(Route.Dashboard(pl))
             when {
                 ch.isSeriesRef -> nav.push(Route.Series(pl, ch))
                 section == Section.MOVIES && pl.type == com.vipplayer.app.data.PlaylistType.XTREAM -> nav.push(Route.Movie(pl, ch))

@@ -107,7 +107,7 @@ fun AccountScreen(playlist: Playlist, nav: Nav) {
             Column(Modifier.width(260.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val panel = com.vipplayer.app.data.Panel.status
                 if (com.vipplayer.app.data.Panel.enabled && panel != null) SubscriptionCard(panel)
-                ActionButton(Icons.Filled.SwapHoriz, "Switch playlist", { nav.popTo { it is Route.Home } }, first, primary = true)
+                ActionButton(Icons.Filled.SwapHoriz, "Switch playlist", { nav.push(Route.Home) }, first, primary = true)
                 // With a provider panel, playlists come from the provider only.
                 if (!com.vipplayer.app.data.Panel.enabled) {
                     ActionButton(Icons.Filled.Add, "Add a playlist", { nav.push(Route.Add(null)) })

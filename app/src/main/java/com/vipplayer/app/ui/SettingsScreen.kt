@@ -10,6 +10,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.ColorLens
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.LiveTv
@@ -84,6 +85,7 @@ private class SettingGroup(val label: String, val icon: ImageVector, val titles:
 
 /** How the settings are grouped into tiles (titles match [settingRows]). */
 private val settingGroups = listOf(
+    SettingGroup("Change playlist", Icons.Outlined.SwapHoriz, listOf("Change playlist")),
     SettingGroup("Playlists", Icons.Outlined.Autorenew, listOf("Automatic playlist update", "Update all playlists now")),
     SettingGroup("Languages", Icons.Outlined.RecordVoiceOver, listOf("App language", "Preferred audio language", "Subtitles")),
     SettingGroup("Subtitle style", Icons.Outlined.FormatSize, listOf("Subtitle size", "Subtitle colour", "Subtitle background")),
@@ -201,7 +203,7 @@ object Backup {
 private fun languageName(code: String) = languages.firstOrNull { it.first == code }?.second ?: code
 
 @Composable
-fun SettingsScreen() {
+fun SettingsScreen(nav: com.vipplayer.app.Nav) {
     val ctx = LocalContext.current
     var version by remember { mutableIntStateOf(0) } // bump to refresh labels
     var picker by remember { mutableStateOf<String?>(null) } // "audio" | "subs" | "refresh"
@@ -249,7 +251,7 @@ fun SettingsScreen() {
             }
         }
     }
-    val rows = remember(version) { settingRows(ctx, { picker = it }, { pinStep = it }, { version++ }, io, overlayCheck) }
+    val rows = remember(version) { settingRows(ctx, { picker = it }, { pinStep = it }, { version++ }, io, overlayCheck) { nav.push(com.vipplayer.app.Route.Home) } }
 
     var openGroup by remember { mutableStateOf<String?>(null) }
     val byTitle = rows.associateBy { it.first.second }
@@ -313,6 +315,7 @@ private fun settingRows(
     changed: () -> Unit,
     io: BackupActions,
     afterBootToggle: () -> Unit,
+    changePlaylist: () -> Unit,
 ): List<Pair<Triple<ImageVector, String, String>, () -> Unit>> {
     val refreshLabel = when (val h = Store.autoRefreshHours) {
         0 -> "Off"
@@ -323,7 +326,10 @@ private fun settingRows(
         "auto" -> "Stream default"
         else -> languageName(s)
     }
+    val current = Store.playlist(Store.lastPlaylistId)?.name
+    val count = Store.playlists().size
     return listOf(
+        Triple(Icons.Outlined.SwapHoriz, "Change playlist", (current ?: "None chosen") + if (count > 1) " · $count playlists" else "") to changePlaylist,
         Triple(Icons.Outlined.Autorenew, "Automatic playlist update", refreshLabel) to { setPicker("refresh") },
         Triple(Icons.Outlined.Refresh, "Update all playlists now", "Downloads fresh lists in the background") to {
             Store.refreshAll()
