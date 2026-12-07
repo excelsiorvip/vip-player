@@ -230,7 +230,7 @@ object Panel {
                 server = o.optString("server"),
                 username = o.optString("username"),
                 password = o.optString("password"),
-            )
+            ).asXtreamIfPossible()
         }
         val ids = wanted.map { it.id }.toSet()
         // Playlists the panel took away; a new one of the same kind takes over their favorites and history.

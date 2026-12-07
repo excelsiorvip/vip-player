@@ -10,6 +10,7 @@ const val USER_AGENT = "VLC/3.0.20 LibVLC/3.0.20"
 val FALLBACK_AGENTS = listOf(
     USER_AGENT,
     "Mozilla/5.0 (Linux; Android 11; TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+    "IPTVSmartersPlayer",
     "okhttp/4.12.0",
 )
 
@@ -37,6 +38,17 @@ fun parseXtreamLink(url: String): Triple<String, String, String>? {
 }
 
 enum class PlaylistType { M3U, XTREAM }
+
+/**
+ * An M3U playlist whose link is an Xtream "get.php" link, switched to the Xtream API (as Add playlist does):
+ * many panels refuse get.php downloads from apps but always answer the API, which is also faster
+ * and brings Movies, Series, the TV guide and catch-up. Any other playlist is returned unchanged.
+ */
+fun Playlist.asXtreamIfPossible(): Playlist {
+    if (type != PlaylistType.M3U) return this
+    val (s, u, pw) = parseXtreamLink(url) ?: return this
+    return copy(type = PlaylistType.XTREAM, url = "", server = s, username = u, password = pw)
+}
 
 enum class Section(val label: String) {
     LIVE("Live TV"),

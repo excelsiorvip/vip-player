@@ -55,6 +55,19 @@ class CoreLogicTest {
     }
 
     @Test
+    fun panelM3uXtreamLinkBecomesXtream() {
+        val m = Playlist("panel_1", "VIP", PlaylistType.M3U, url = "http://host.tv:8080/get.php?username=u&password=p&type=m3u_plus&output=ts")
+        val x = m.asXtreamIfPossible()
+        assertEquals(PlaylistType.XTREAM, x.type)
+        assertEquals("http://host.tv:8080", x.server)
+        assertEquals("u", x.username)
+        assertEquals("p", x.password)
+        assertEquals("panel_1", x.id)
+        val plain = Playlist("panel_2", "VIP", PlaylistType.M3U, url = "http://host.tv/list.m3u")
+        assertEquals(plain, plain.asXtreamIfPossible())
+    }
+
+    @Test
     fun progressThresholds() {
         assertTrue(Progress(60_000, 600_000, 0).inProgress)
         assertFalse(Progress(10_000, 600_000, 0).inProgress) // under 30 s: start over
