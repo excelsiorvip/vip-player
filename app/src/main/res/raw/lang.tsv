@@ -412,3 +412,55 @@ None chosen	Aucune choisie	لم يتم الاختيار	לא נבחרה
 Check for updates	Rechercher des mises à jour	البحث عن تحديثات	בדיקת עדכונים
 You have the latest version	Vous avez la dernière version	لديك أحدث إصدار	יש לך את הגרסה האחרונה
 Version %s	Version %s	الإصدار %s	גרסה %s
+Radio	Radio	راديو	רדיו
+No radio stations in this playlist	Aucune radio dans cette liste	لا توجد محطات راديو في هذه القائمة	אין תחנות רדיו ברשימה הזו
+TV guide time	Heure du guide TV	توقيت دليل التلفاز	שעת מדריך השידורים
+Exact (no change)	Exacte (aucun changement)	مضبوط (بدون تغيير)	מדויק (ללא שינוי)
+%s. Moves every programme	%s. Décale tous les programmes	%s. يزيح كل البرامج	%s. מזיז את כל התוכניות
+Proxy	Proxy	بروكسي	פרוקסי
+Proxy on	Proxy activé	البروكسي مفعّل	הפרוקסי פעיל
+Proxy off	Proxy désactivé	البروكسي متوقف	הפרוקסי כבוי
+Turn off	Désactiver	إيقاف	כיבוי
+Write it as http://host:port or socks://host:port	Écrivez-le sous la forme http://hôte:port ou socks://hôte:port	اكتبه هكذا http://host:port أو socks://host:port	כתבו כך: http://host:port או socks://host:port
+Sends playlists, the TV guide and the streams through a proxy. Write it as http://host:port or socks://host:port.	Fait passer les listes, le guide TV et les flux par un proxy. Écrivez-le sous la forme http://hôte:port ou socks://hôte:port.	يمرر القوائم ودليل التلفاز والبث عبر بروكسي. اكتبه هكذا http://host:port أو socks://host:port.	מעביר את הרשימות, מדריך השידורים והשידורים דרך פרוקסי. כתבו כך: http://host:port או socks://host:port.
+Username (optional)	Nom d'utilisateur (facultatif)	اسم المستخدم (اختياري)	שם משתמש (לא חובה)
+Password (optional)	Mot de passe (facultatif)	كلمة المرور (اختياري)	סיסמה (לא חובה)
+Move up	Monter	تحريك للأعلى	הזזה למעלה
+Move down	Descendre	تحريك للأسفل	הזזה למטה
+Move to the top	Mettre en premier	نقل إلى الأعلى	העברה לראש
+Original order	Ordre d'origine	الترتيب الأصلي	הסדר המקורי
+Categories are back in the provider's order	Les catégories sont revenues dans l'ordre du fournisseur	عادت الفئات إلى ترتيب المزوّد	הקטגוריות חזרו לסדר של הספק
+Player engine	Moteur de lecture	محرك التشغيل	מנוע הנגן
+Automatic (ExoPlayer, VLC when a stream fails)	Automatique (ExoPlayer, VLC si un flux échoue)	تلقائي (ExoPlayer، و VLC عند فشل البث)	אוטומטי (ExoPlayer, ו-VLC כששידור נכשל)
+ExoPlayer only	ExoPlayer uniquement	ExoPlayer فقط	ExoPlayer בלבד
+Playing with the VLC engine	Lecture avec le moteur VLC	التشغيل بمحرك VLC	מנגן עם מנוע VLC
+Play with the VLC engine	Lire avec le moteur VLC	تشغيل بمحرك VLC	ניגון עם מנוע VLC
+Play with ExoPlayer	Lire avec ExoPlayer	تشغيل بـ ExoPlayer	ניגון עם ExoPlayer
+The VLC engine could not start on this device	Le moteur VLC n'a pas pu démarrer sur cet appareil	تعذر تشغيل محرك VLC على هذا الجهاز	מנוע VLC לא הצליח לפעול במכשיר הזה
+Subtitles from the internet	Sous-titres depuis Internet	ترجمات من الإنترنت	כתוביות מהאינטרנט
+Online keys	Clés en ligne	مفاتيح الإنترنت	מפתחות מקוונים
+OpenSubtitles key	Clé OpenSubtitles	مفتاح OpenSubtitles	מפתח OpenSubtitles
+API key	Clé API	مفتاح API	מפתח API
+Your own OpenSubtitles key	Votre propre clé OpenSubtitles	مفتاحك الخاص لـ OpenSubtitles	מפתח OpenSubtitles משלכם
+Not set: add an OpenSubtitles key	Non défini : ajoutez une clé OpenSubtitles	غير مضبوط: أضف مفتاح OpenSubtitles	לא הוגדר: הוסיפו מפתח OpenSubtitles
+Add an OpenSubtitles key in Settings > Subtitles from the internet	Ajoutez une clé OpenSubtitles dans Paramètres > Sous-titres depuis Internet	أضف مفتاح OpenSubtitles في الإعدادات > ترجمات من الإنترنت	הוסיפו מפתח OpenSubtitles בהגדרות > כתוביות מהאינטרנט
+Finds subtitles on the internet for movies and episodes (player menu > Subtitles from the internet). Get a free key at opensubtitles.com (your profile > API consumers), then paste it here.	Trouve des sous-titres sur Internet pour les films et les épisodes (menu du lecteur > Sous-titres depuis Internet). Obtenez une clé gratuite sur opensubtitles.com (votre profil > API consumers), puis collez-la ici.	يبحث عن ترجمات على الإنترنت للأفلام والحلقات (قائمة المشغل > ترجمات من الإنترنت). احصل على مفتاح مجاني من opensubtitles.com (ملفك الشخصي > API consumers) ثم الصقه هنا.	מוצא כתוביות באינטרנט לסרטים ולפרקים (תפריט הנגן > כתוביות מהאינטרנט). קבלו מפתח חינמי ב-opensubtitles.com (הפרופיל שלכם > API consumers) והדביקו אותו כאן.
+Searching subtitles for "%s"…	Recherche de sous-titres pour « %s »…	جارٍ البحث عن ترجمات لـ "%s"…	מחפש כתוביות עבור "%s"…
+No subtitles found for "%s"	Aucun sous-titre trouvé pour « %s »	لم يتم العثور على ترجمات لـ "%s"	לא נמצאו כתוביות עבור "%s"
+Search with another name…	Chercher avec un autre nom…	البحث باسم آخر…	חיפוש בשם אחר…
+Movie or series name	Nom du film ou de la série	اسم الفيلم أو المسلسل	שם הסרט או הסדרה
+Subtitles added	Sous-titres ajoutés	تمت إضافة الترجمة	הכתוביות נוספו
+Downloads	Téléchargements	التنزيلات	הורדות
+Download	Télécharger	تنزيل	הורדה
+Downloaded	Téléchargé	تم التنزيل	הורד
+Download waiting	Téléchargement en attente	التنزيل في الانتظار	ההורדה ממתינה
+Download paused	Téléchargement en pause	التنزيل متوقف مؤقتًا	ההורדה מושהית
+Download failed. Retry	Échec du téléchargement. Réessayer	فشل التنزيل. أعد المحاولة	ההורדה נכשלה. נסו שוב
+Downloading. Find it under Downloads.	Téléchargement en cours. Retrouvez-le dans Téléchargements.	جارٍ التنزيل. ستجده في التنزيلات.	מוריד. תמצאו את זה בהורדות.
+Already downloaded. Find it under Downloads.	Déjà téléchargé. Retrouvez-le dans Téléchargements.	تم تنزيله مسبقًا. ستجده في التنزيلات.	כבר הורד. תמצאו את זה בהורדות.
+Long-press an episode to download it	Appui long sur un épisode pour le télécharger	اضغط مطولًا على حلقة لتنزيلها	לחיצה ארוכה על פרק כדי להוריד אותו
+Download deleted	Téléchargement supprimé	تم حذف التنزيل	ההורדה נמחקה
+Pause	Pause	إيقاف مؤقت	השהיה
+Paused	En pause	متوقف مؤقتًا	מושהה
+Waiting	En attente	في الانتظار	ממתין
+Downloading %s	Téléchargement de %s	جارٍ تنزيل %s	מוריד את %s
