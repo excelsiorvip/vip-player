@@ -13,6 +13,7 @@ class VipApplication : Application(), ImageLoaderFactory {
         super.onCreate()
         com.vipplayer.app.data.Reports.init(this)
         Store.init(this)
+        com.vipplayer.app.data.AppProxy.install()
         com.vipplayer.app.ui.Lang.init(this)
         com.vipplayer.app.data.Panel.init(this)
         com.vipplayer.app.ui.VipColors.load()

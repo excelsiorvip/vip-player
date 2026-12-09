@@ -14,6 +14,7 @@ object M3uParser {
         var group = ""
         var extGrp = ""
         var epgId = ""
+        var radio = false
         while (true) {
             val line = (reader.readLine() ?: break).trim()
             if (line.isEmpty()) continue
@@ -34,6 +35,7 @@ object M3uParser {
             if (line.startsWith("#EXTINF")) {
                 logo = ""
                 epgId = ""
+                radio = false
                 group = ""
                 extGrp = ""
                 var inQuote = false
@@ -55,6 +57,7 @@ object M3uParser {
                         "group-title" -> group = m.groupValues[2]
                         "tvg-name" -> tvgName = m.groupValues[2]
                         "tvg-id" -> epgId = m.groupValues[2].trim()
+                        "radio" -> radio = m.groupValues[2].equals("true", ignoreCase = true) || m.groupValues[2] == "1"
                     }
                 }
                 if (n.isEmpty()) n = tvgName.ifEmpty { "Channel" }
@@ -67,7 +70,7 @@ object M3uParser {
                 val current = name
                 if (current != null) {
                     val g = if (group.isNotEmpty()) group else extGrp
-                    out.add(Channel(current, line, logo, g.ifEmpty { "Uncategorized" }, epgId))
+                    out.add(Channel(current, line, logo, g.ifEmpty { "Uncategorized" }, epgId, radio = radio))
                     name = null
                 } else {
                     out.add(Channel(line.substringAfterLast('/'), line, "", "Uncategorized"))

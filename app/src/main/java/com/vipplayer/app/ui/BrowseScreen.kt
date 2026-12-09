@@ -309,6 +309,30 @@ internal fun CategoryDialogsShared(
                         modifier = Modifier.fillMaxWidth(),
                         padding = PaddingValues(14.dp),
                     ) { Text(if (c in locked) "Remove PIN lock" else "Lock with PIN") }
+                    // Arrange the categories: the order is kept per playlist.
+                    for ((label, delta) in listOf("Move up" to -1, "Move down" to 1, "Move to the top" to 0)) {
+                        FocusBox(
+                            onClick = {
+                                Store.moveCategory(playlistId, section, c, delta)
+                                onChanged()
+                                if (delta == 0) close()
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            padding = PaddingValues(14.dp),
+                        ) { Text(label) }
+                    }
+                    if (Store.categoryOrder(playlistId, section).isNotEmpty()) {
+                        FocusBox(
+                            onClick = {
+                                Store.resetCategoryOrder(playlistId, section)
+                                Toast.makeText(ctx, com.vipplayer.app.ui.Lang.t("Categories are back in the provider's order"), Toast.LENGTH_SHORT).show()
+                                onChanged()
+                                close()
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            padding = PaddingValues(14.dp),
+                        ) { Text("Original order") }
+                    }
                 }
             },
         )

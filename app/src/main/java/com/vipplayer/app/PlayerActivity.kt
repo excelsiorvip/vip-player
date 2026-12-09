@@ -249,6 +249,9 @@ class PlayerActivity : ComponentActivity() {
             if (++tickCount % 10 == 0 && player.isPlaying) saveProgress()
             if (showStats && tickCount % 2 == 0) stats = readStats()
             updateEpisodeHelpers()
+            // Radio and other sound-only streams: show the station's logo instead of a black screen.
+            audioOnly = player.playbackState == Player.STATE_READY && player.videoSize.width == 0 &&
+                player.currentTracks.groups.none { it.type == C.TRACK_TYPE_VIDEO }
             val sa = sleepAt
             if (sa > 0) {
                 val left = sa - System.currentTimeMillis()
@@ -324,6 +327,8 @@ class PlayerActivity : ComponentActivity() {
 
     // ---------------------------------------------------------------- extras
 
+    /** Playing sound only (radio): the logo is shown in place of the picture. */
+    private var audioOnly by mutableStateOf(false)
     private var showStats by mutableStateOf(false)
     private var stats by mutableStateOf("")
     private var sleepAt = 0L
@@ -1047,6 +1052,15 @@ class PlayerActivity : ComponentActivity() {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             AndroidView(factory = { playerView }, modifier = Modifier.fillMaxSize())
             AndroidView(factory = { subtitles }, modifier = Modifier.fillMaxSize())
+            if (audioOnly && !inPip) {
+                Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Logo(channel.logo, channel.name, 160.dp)
+                    Spacer(Modifier.height(16.dp))
+                    Text(channel.name, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(4.dp))
+                    Text(if (paused) "Paused" else "Playing", color = VipColors.Accent, fontSize = 14.sp)
+                }
+            }
             if (showStats && !inPip) {
                 Text(
                     stats,

@@ -20,6 +20,8 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.VpnKey
+import androidx.compose.material.icons.outlined.VpnLock
+import androidx.compose.material.icons.outlined.Schedule
 import com.vipplayer.app.PlayerLauncher
 
 import android.widget.Toast
@@ -100,6 +102,8 @@ private val settingGroups = listOf(
     SettingGroup("Backup", Icons.Outlined.Backup, listOf("Back up", "Restore")),
     SettingGroup("Start-up", Icons.Outlined.PowerSettingsNew, listOf("Open on device start", "Start on the last channel")),
     SettingGroup("Clear cache", Icons.Outlined.CleaningServices, listOf("Clear cache")),
+    SettingGroup("TV guide", Icons.Outlined.Schedule, listOf("TV guide time")),
+    SettingGroup("Proxy", Icons.Outlined.VpnLock, listOf("Proxy")),
     SettingGroup("Device", Icons.Outlined.Tv, listOf("Device MAC", "Panel server")),
     SettingGroup("About", Icons.Outlined.Info, listOf("Check for updates", "About")),
 )
@@ -140,6 +144,14 @@ private fun SettingTile(
             )
         }
     }
+}
+
+/** "+2 h", "-1 h 30", "Exact (no change)". */
+private fun offsetLabel(min: Int): String {
+    if (min == 0) return "Exact (no change)"
+    val sign = if (min > 0) "+" else "-"
+    val a = kotlin.math.abs(min)
+    return sign + "${a / 60} h" + if (a % 60 != 0) " %02d".format(a % 60) else ""
 }
 
 private fun introLabel(s: Int) = if (s == 0) "Off" else "Jumps to ${s / 60}:%02d".format(s % 60)
@@ -354,6 +366,8 @@ private fun settingRows(
         Triple(Icons.Outlined.Memory, "Buffer size", bufferChoices.firstOrNull { it.first == Store.bufferSize }?.second ?: "Normal") to { setPicker("buffer") },
         Triple(Icons.Outlined.Wifi, "Auto-reconnect", reconnectChoices.firstOrNull { it.first == Store.reconnectTries }?.second ?: "${Store.reconnectTries} tries") to { setPicker("reconnect") },
         Triple(Icons.Outlined.DeveloperBoard, "Decoder", if (Store.decoder == "software") "Software first" else "Automatic (hardware)") to { setPicker("decoder") },
+        Triple(Icons.Outlined.Schedule, "TV guide time", offsetLabel(Store.epgOffsetMinutes) + if (Store.epgOffsetMinutes == 0) "" else ". Moves every programme") to { setPicker("epgoffset") },
+        Triple(Icons.Outlined.VpnLock, "Proxy", com.vipplayer.app.data.AppProxy.current?.toString() ?: "Off") to { setPicker("proxy") },
         Triple(Icons.Outlined.Badge, "User agent", agentChoices.firstOrNull { it.first == Store.userAgent }?.second ?: "Custom") to { setPicker("agent") },
         Triple(Icons.Outlined.VpnKey, "TMDB key (actor photos)", if (Store.tmdbKey.isNotBlank()) "Your own key" else if (com.vipplayer.app.BuildConfig.TMDB_KEY.isNotEmpty()) "Built in. Optional: use your own key" else "Not set") to { setPicker("tmdb") },
         Triple(Icons.Outlined.ColorLens, "Theme", Palettes.firstOrNull { it.id == Store.theme }?.label ?: "Black & gold") to { setPicker("theme") },
@@ -535,6 +549,66 @@ private fun SettingsDialogs(
                         changed()
                         scope.launch { com.vipplayer.app.data.Panel.sync() }
                     }) { Text("Use default") }
+                },
+            )
+        }
+        "epgoffset" -> ChoiceDialog(
+            "TV guide time",
+            (-24..24).map { it * 30 }.map { it to offsetLabel(it) },
+            Store.epgOffsetMinutes,
+            { Store.epgOffsetMinutes = it; setPicker(null); changed() },
+            { setPicker(null) },
+        )
+        "proxy" -> {
+            var address by remember { mutableStateOf(Store.proxy) }
+            var user by remember { mutableStateOf(Store.proxyUser) }
+            var pass by remember { mutableStateOf(Store.proxyPassword) }
+            var error by remember { mutableStateOf<String?>(null) }
+            AlertDialog(
+                onDismissRequest = { setPicker(null) },
+                containerColor = VipColors.Surface,
+                title = { Text("Proxy", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                        Text(
+                            "Sends playlists, the TV guide and the streams through a proxy. " +
+                                "Write it as http://host:port or socks://host:port.",
+                            fontSize = 13.sp,
+                            color = VipColors.TextDim,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        TvTextField(address, { address = it; error = null }, "http://host:port", keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri)
+                        Spacer(Modifier.height(6.dp))
+                        TvTextField(user, { user = it }, "Username (optional)")
+                        Spacer(Modifier.height(6.dp))
+                        TvTextField(pass, { pass = it }, "Password (optional)", password = true)
+                        error?.let {
+                            Spacer(Modifier.height(6.dp))
+                            Text(it, color = Color(0xFFFF6B6B), fontSize = 13.sp)
+                        }
+                    }
+                },
+                confirmButton = {
+                    FocusBox(onClick = {
+                        val parsed = com.vipplayer.app.data.AppProxy.parse(address)
+                        if (address.isNotBlank() && parsed == null) {
+                            error = "Write it as http://host:port or socks://host:port"
+                        } else {
+                            Store.proxy = parsed?.toString() ?: ""
+                            Store.proxyUser = user
+                            Store.proxyPassword = pass
+                            setPicker(null)
+                            changed()
+                            Toast.makeText(ctx, com.vipplayer.app.ui.Lang.t(if (parsed == null) "Proxy off" else "Proxy on"), Toast.LENGTH_SHORT).show()
+                        }
+                    }) { Text("Save") }
+                },
+                dismissButton = {
+                    FocusBox(onClick = {
+                        Store.proxy = ""
+                        setPicker(null)
+                        changed()
+                    }) { Text("Turn off") }
                 },
             )
         }

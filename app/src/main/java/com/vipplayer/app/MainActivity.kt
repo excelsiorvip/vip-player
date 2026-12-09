@@ -53,6 +53,7 @@ sealed interface Route {
     data class Recordings(val playlist: Playlist) : Route
     data class Account(val playlist: Playlist) : Route
     data class Sports(val playlist: Playlist) : Route
+    data class Radio(val playlist: Playlist) : Route
     data class Offers(val playlist: Playlist) : Route
     data class Favorites(val playlist: Playlist) : Route
     data class Actor(val playlist: Playlist, val tv: Boolean, val person: com.vipplayer.app.data.CastMember) : Route
@@ -211,6 +212,7 @@ private fun AppRoot() {
                 is Route.Recordings -> RecordingsScreen(top.playlist, nav)
                 is Route.Account -> com.vipplayer.app.ui.AccountScreen(top.playlist, nav)
                 is Route.Sports -> LiveScreen(top.playlist, nav, sportsOnly = true)
+                is Route.Radio -> LiveScreen(top.playlist, nav, radioOnly = true)
                 is Route.Offers -> com.vipplayer.app.ui.OffersScreen()
                 is Route.Favorites -> com.vipplayer.app.ui.FavoritesScreen(top.playlist, nav)
                 is Route.Series -> SeriesScreen(top.playlist, top.series, nav)

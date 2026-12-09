@@ -143,9 +143,7 @@ object Store {
             memory[key(p.id, s)]?.let { return@withContext it }
             val f = file(p.id, s)
             if (f.exists()) {
-                val d = ChannelData(readCache(f))
-                memory[key(p.id, s)] = d
-                return@withContext d
+                return@withContext put(p.id, s, ChannelData(readCache(f)))
             }
         }
         val d = try {
@@ -154,14 +152,44 @@ object Store {
             Reports.loadFailed(p, s, e)
             throw e
         }
-        memory[key(p.id, s)] = d
+        val shown = put(p.id, s, d)
         listsVersion.value++
         if (s == Section.LIVE) {
             p.updatedAt = System.currentTimeMillis()
             p.channelCount = d.channels.size
             upsert(p)
         }
-        d
+        shown
+    }
+
+    /** Keeps [d] in memory with the person's category order applied, and returns that. */
+    private fun put(id: String, s: Section, d: ChannelData): ChannelData =
+        d.ordered(categoryOrder(id, s)).also { memory[key(id, s)] = it }
+
+    fun categoryOrder(id: String, s: Section): List<String> {
+        val raw = prefs.getString("catorder_${id}_${s.name}", null) ?: return emptyList()
+        return runCatching { JSONArray(raw).let { a -> (0 until a.length()).map { a.getString(it) } } }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Moves a category up (-1), down (+1) or to the top (0), saved per playlist and section.
+     * Open screens pick up the new order at once.
+     */
+    fun moveCategory(id: String, s: Section, group: String, delta: Int) {
+        val d = memory[key(id, s)] ?: return
+        val hidden = hiddenCategories(id, s)
+        val order = moveGroup(d.groups, group, delta) { it !in hidden }
+        prefs.edit().putString("catorder_${id}_${s.name}", JSONArray(order).toString()).apply()
+        memory[key(id, s)] = d.ordered(order)
+        listsVersion.value++
+    }
+
+    /** Back to the provider's category order. */
+    fun resetCategoryOrder(id: String, s: Section) {
+        prefs.edit().remove("catorder_${id}_${s.name}").apply()
+        val d = memory[key(id, s)] ?: return
+        memory[key(id, s)] = ChannelData(d.channels)
+        listsVersion.value++
     }
 
     /** Reads saved lists from disk into memory in the background, so opening them is instant. */
@@ -234,7 +262,7 @@ object Store {
             }
             for ((sec, list) in split) {
                 writeCache(file(p.id, sec), list)
-                memory[key(p.id, sec)] = ChannelData(list)
+                put(p.id, sec, ChannelData(list))
             }
             if (p.epgUrl.isNotBlank()) upsert(p)
             memory.getValue(key(p.id, s))
@@ -263,7 +291,8 @@ object Store {
                     .append(clean(c.group)).append('\t')
                     .append(clean(c.url)).append('\t')
                     .append(clean(c.epgId)).append('\t')
-                    .append(c.added.toString()).append('\n')
+                    .append(c.added.toString()).append('\t')
+                    .append(if (c.radio) "1" else "0").append('\n')
             }
         }
         if (!tmp.renameTo(f)) {
@@ -277,10 +306,10 @@ object Store {
         f.bufferedReader(Charsets.UTF_8, 1 shl 16).use { r ->
             while (true) {
                 val line = r.readLine() ?: break
-                // name, logo, group, url[, guide id, date added]: older caches have the first four only.
-                val a = line.split('\t', limit = 6)
+                // name, logo, group, url[, guide id, date added[, radio]]: older caches have fewer.
+                val a = line.split('\t', limit = 7)
                 when {
-                    a.size >= 6 -> out.add(Channel(a[0], a[3], a[1], a[2], a[4], a[5].toLongOrNull() ?: 0L))
+                    a.size >= 6 -> out.add(Channel(a[0], a[3], a[1], a[2], a[4], a[5].toLongOrNull() ?: 0L, a.size >= 7 && a[6] == "1"))
                     a.size >= 4 -> out.add(Channel(a[0], a[3], a[1], a[2]))
                 }
             }
@@ -312,7 +341,9 @@ object Store {
      * Now/next programmes for a live channel. The downloaded TV guide (XMLTV) answers at once
      * when it has the channel; otherwise Xtream servers are asked (cached for 10 minutes).
      */
-    suspend fun epg(p: Playlist, channel: Channel): List<EpgEntry> = withContext(Dispatchers.IO) {
+    suspend fun epg(p: Playlist, channel: Channel): List<EpgEntry> = shifted(epgRaw(p, channel))
+
+    private suspend fun epgRaw(p: Playlist, channel: Channel): List<EpgEntry> = withContext(Dispatchers.IO) {
         Xmltv.peek(p)?.entries(channel)?.takeIf { it.isNotEmpty() }?.let { return@withContext it }
         if (p.type != PlaylistType.XTREAM) {
             // M3U: the guide file is the only source; it is loaded once in the background.
@@ -339,7 +370,7 @@ object Store {
      * fetched, otherwise the downloaded TV guide file. Null = nothing yet.
      */
     fun guideCached(p: Playlist, channel: Channel): List<EpgEntry>? =
-        guideCache["${p.id}/${channel.url}"]?.list ?: Xmltv.peek(p)?.entries(channel)
+        (guideCache["${p.id}/${channel.url}"]?.list ?: Xmltv.peek(p)?.entries(channel))?.let { shifted(it) }
 
     /** True when [guide] has nothing better to add to [guideCached] (no request needed). */
     fun guideComplete(p: Playlist, channel: Channel): Boolean =
@@ -353,7 +384,9 @@ object Store {
      * (that answer has the catch-up flags), at most 4 at a time, cached for 30 minutes; the
      * TV guide file fills in when the server has nothing.
      */
-    suspend fun guide(p: Playlist, channel: Channel): List<EpgEntry> {
+    suspend fun guide(p: Playlist, channel: Channel): List<EpgEntry> = shifted(guideRaw(p, channel))
+
+    private suspend fun guideRaw(p: Playlist, channel: Channel): List<EpgEntry> {
         if (!hasGuide(p)) return emptyList()
         if (p.type != PlaylistType.XTREAM) {
             return withContext(Dispatchers.IO) { runCatching { Xmltv.get(p) }.getOrNull()?.entries(channel) ?: emptyList() }
@@ -372,6 +405,20 @@ object Store {
             guideCache[k] = EpgCache(System.currentTimeMillis(), list)
             list
         }
+    }
+
+    /**
+     * TV guide time correction, in minutes (Settings). Some providers send the guide in the wrong
+     * time zone; this moves every programme by that much. Catch-up links keep the provider's own times.
+     */
+    var epgOffsetMinutes: Int
+        get() = prefs.getInt("epg_offset_min", 0)
+        set(v) = prefs.edit().putInt("epg_offset_min", v).apply()
+
+    private fun shifted(list: List<EpgEntry>): List<EpgEntry> {
+        val off = epgOffsetMinutes * 60_000L
+        if (off == 0L || list.isEmpty()) return list
+        return list.map { it.copy(start = it.start + off, end = it.end + off) }
     }
 
     /** Catch-up link for a past programme of [channel], or null if not possible. */
@@ -549,6 +596,19 @@ object Store {
         set(v) = prefs.edit().putString("user_agent", v.trim()).apply()
 
     val streamAgent: String get() = userAgent.ifBlank { USER_AGENT }
+
+    /** Proxy for every connection: "" = none, "http://host:port" or "socks://host:port". */
+    var proxy: String
+        get() = prefs.getString("proxy", "") ?: ""
+        set(v) = prefs.edit().putString("proxy", v.trim()).apply()
+
+    var proxyUser: String
+        get() = prefs.getString("proxy_user", "") ?: ""
+        set(v) = prefs.edit().putString("proxy_user", v.trim()).apply()
+
+    var proxyPassword: String
+        get() = Crypto.decrypt(prefs.getString("proxy_pass", "") ?: "")
+        set(v) = prefs.edit().putString("proxy_pass", if (v.isEmpty()) "" else Crypto.encrypt(v)).apply()
 
     /** "auto" = hardware first, with fallback; "software" = the device's software decoders first. */
     var decoder: String
