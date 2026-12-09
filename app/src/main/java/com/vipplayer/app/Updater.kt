@@ -7,6 +7,8 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.vipplayer.app.data.Net
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Request
@@ -20,6 +22,8 @@ import java.io.IOException
  * the new APK, which it downloads and hands to the system installer.
  */
 object Updater {
+    /** Bumped by Settings > Check for updates; the dialog checks again and says when there is nothing new. */
+    var manualChecks by androidx.compose.runtime.mutableIntStateOf(0)
     private const val BASE = "https://github.com/excelsiorvip/vip-player/releases/download/latest"
     private const val VERSION_URL = "$BASE/version.json"
 

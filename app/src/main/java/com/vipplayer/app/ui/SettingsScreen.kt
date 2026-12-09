@@ -101,7 +101,7 @@ private val settingGroups = listOf(
     SettingGroup("Start-up", Icons.Outlined.PowerSettingsNew, listOf("Open on device start", "Start on the last channel")),
     SettingGroup("Clear cache", Icons.Outlined.CleaningServices, listOf("Clear cache")),
     SettingGroup("Device", Icons.Outlined.Tv, listOf("Device MAC", "Panel server")),
-    SettingGroup("About", Icons.Outlined.Info, listOf("About")),
+    SettingGroup("About", Icons.Outlined.Info, listOf("Check for updates", "About")),
 )
 
 @Composable
@@ -390,6 +390,11 @@ private fun settingRows(
             "Panel server",
             com.vipplayer.app.data.Panel.url.ifEmpty { "Not set" },
         ) to { setPicker("panel") },
+        Triple(
+            Icons.Outlined.Refresh,
+            "Check for updates",
+            "Version ${BuildConfig.VERSION_NAME}",
+        ) to { com.vipplayer.app.Updater.manualChecks++ },
         Triple(
             Icons.Outlined.Info,
             "About",
