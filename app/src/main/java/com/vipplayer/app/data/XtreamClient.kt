@@ -192,6 +192,7 @@ class XtreamClient(server: String, private val username: String, private val pas
                 var ext = "mp4"
                 var epgId = ""
                 var added = 0L
+                var radio = false
                 r.beginObject()
                 while (r.hasNext()) {
                     when (r.nextName()) {
@@ -205,6 +206,7 @@ class XtreamClient(server: String, private val username: String, private val pas
                         }
                         "container_extension" -> ext = (readStr(r) ?: "").ifEmpty { "mp4" }
                         "epg_channel_id" -> epgId = (readStr(r) ?: "").trim()
+                        "stream_type" -> radio = readStr(r) == "radio_streams"
                         "added", "last_modified" -> {
                             val t = readStr(r)?.toLongOrNull() ?: 0L
                             if (t > added) added = t
@@ -219,7 +221,7 @@ class XtreamClient(server: String, private val username: String, private val pas
                     Section.MOVIES -> "$server/movie/$u/$p/$id.$ext"
                     Section.SERIES -> "series:$id"
                 }
-                rows.add(Row(index++, cat, Channel(name.trim().ifEmpty { "Item $id" }, url, icon, "", epgId, added * 1000)))
+                rows.add(Row(index++, cat, Channel(name.trim().ifEmpty { "Item $id" }, url, icon, "", epgId, added * 1000, radio)))
             }
             r.endArray()
         }

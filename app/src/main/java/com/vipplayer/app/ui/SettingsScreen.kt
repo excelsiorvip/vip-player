@@ -20,6 +20,8 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.VpnKey
+import androidx.compose.material.icons.outlined.VpnLock
+import androidx.compose.material.icons.outlined.Schedule
 import com.vipplayer.app.PlayerLauncher
 
 import android.widget.Toast
@@ -89,17 +91,19 @@ private val settingGroups = listOf(
     SettingGroup("Playlists", Icons.Outlined.Autorenew, listOf("Automatic playlist update", "Update all playlists now")),
     SettingGroup("Languages", Icons.Outlined.RecordVoiceOver, listOf("App language", "Preferred audio language", "Subtitles")),
     SettingGroup("Subtitle style", Icons.Outlined.FormatSize, listOf("Subtitle size", "Subtitle colour", "Subtitle background")),
-    SettingGroup("Video player", Icons.Outlined.OpenInNew, listOf("Video player")),
+    SettingGroup("Video player", Icons.Outlined.OpenInNew, listOf("Video player", "Player engine")),
     SettingGroup(
         "Playback", Icons.Outlined.SlowMotionVideo,
         listOf("Autoplay next episode", "Skip intro button", "Auto frame rate", "Buffer size", "Auto-reconnect", "Decoder", "User agent"),
     ),
     SettingGroup("Parental control", Icons.Outlined.Lock, listOf("Parental PIN", "Show hidden categories")),
     SettingGroup("Theme", Icons.Outlined.ColorLens, listOf("Theme")),
-    SettingGroup("TMDB", Icons.Outlined.VpnKey, listOf("TMDB key (actor photos)")),
+    SettingGroup("Online keys", Icons.Outlined.VpnKey, listOf("TMDB key (actor photos)", "Subtitles from the internet")),
     SettingGroup("Backup", Icons.Outlined.Backup, listOf("Back up", "Restore")),
     SettingGroup("Start-up", Icons.Outlined.PowerSettingsNew, listOf("Open on device start", "Start on the last channel")),
     SettingGroup("Clear cache", Icons.Outlined.CleaningServices, listOf("Clear cache")),
+    SettingGroup("TV guide", Icons.Outlined.Schedule, listOf("TV guide time")),
+    SettingGroup("Proxy", Icons.Outlined.VpnLock, listOf("Proxy")),
     SettingGroup("Device", Icons.Outlined.Tv, listOf("Device MAC", "Panel server")),
     SettingGroup("About", Icons.Outlined.Info, listOf("Check for updates", "About")),
 )
@@ -140,6 +144,14 @@ private fun SettingTile(
             )
         }
     }
+}
+
+/** "+2 h", "-1 h 30", "Exact (no change)". */
+private fun offsetLabel(min: Int): String {
+    if (min == 0) return "Exact (no change)"
+    val sign = if (min > 0) "+" else "-"
+    val a = kotlin.math.abs(min)
+    return sign + "${a / 60} h" + if (a % 60 != 0) " %02d".format(a % 60) else ""
 }
 
 private fun introLabel(s: Int) = if (s == 0) "Off" else "Jumps to ${s / 60}:%02d".format(s % 60)
@@ -344,6 +356,7 @@ private fun settingRows(
             Store.subtitleBackground = !Store.subtitleBackground
         },
         Triple(Icons.Outlined.OpenInNew, "Video player", PlayerLauncher.choices.firstOrNull { it.first == Store.externalPlayer }?.second ?: "VIP Player") to { setPicker("player") },
+        Triple(Icons.Outlined.SlowMotionVideo, "Player engine", PlayerLauncher.engines.firstOrNull { it.first == Store.engine }?.second ?: "Automatic") to { setPicker("engine") },
         Triple(Icons.Outlined.SkipNext, "Autoplay next episode", if (Store.autoplayNext) "On: 15 s countdown in the end credits" else "Off") to {
             Store.autoplayNext = !Store.autoplayNext
         },
@@ -354,8 +367,15 @@ private fun settingRows(
         Triple(Icons.Outlined.Memory, "Buffer size", bufferChoices.firstOrNull { it.first == Store.bufferSize }?.second ?: "Normal") to { setPicker("buffer") },
         Triple(Icons.Outlined.Wifi, "Auto-reconnect", reconnectChoices.firstOrNull { it.first == Store.reconnectTries }?.second ?: "${Store.reconnectTries} tries") to { setPicker("reconnect") },
         Triple(Icons.Outlined.DeveloperBoard, "Decoder", if (Store.decoder == "software") "Software first" else "Automatic (hardware)") to { setPicker("decoder") },
+        Triple(Icons.Outlined.Schedule, "TV guide time", offsetLabel(Store.epgOffsetMinutes) + if (Store.epgOffsetMinutes == 0) "" else ". Moves every programme") to { setPicker("epgoffset") },
+        Triple(Icons.Outlined.VpnLock, "Proxy", com.vipplayer.app.data.AppProxy.current?.toString() ?: "Off") to { setPicker("proxy") },
         Triple(Icons.Outlined.Badge, "User agent", agentChoices.firstOrNull { it.first == Store.userAgent }?.second ?: "Custom") to { setPicker("agent") },
         Triple(Icons.Outlined.VpnKey, "TMDB key (actor photos)", if (Store.tmdbKey.isNotBlank()) "Your own key" else if (com.vipplayer.app.BuildConfig.TMDB_KEY.isNotEmpty()) "Built in. Optional: use your own key" else "Not set") to { setPicker("tmdb") },
+        Triple(
+            Icons.Outlined.Subtitles,
+            "Subtitles from the internet",
+            if (Store.subtitlesKey.isNotBlank()) "Your own OpenSubtitles key" else if (BuildConfig.OPENSUBTITLES_KEY.isNotEmpty()) "Built in. Optional: use your own key" else "Not set: add an OpenSubtitles key",
+        ) to { setPicker("subskey") },
         Triple(Icons.Outlined.ColorLens, "Theme", Palettes.firstOrNull { it.id == Store.theme }?.label ?: "Black & gold") to { setPicker("theme") },
         Triple(Icons.Outlined.LiveTv, "Start on the last channel", if (Store.openLastChannel) "On: the app opens playing it" else "Off") to {
             Store.openLastChannel = !Store.openLastChannel
@@ -448,6 +468,13 @@ private fun SettingsDialogs(
             { Store.externalPlayer = it; setPicker(null); changed() },
             { setPicker(null) },
         )
+        "engine" -> ChoiceDialog(
+            "Player engine",
+            PlayerLauncher.engines,
+            Store.engine,
+            { Store.engine = it; setPicker(null); changed() },
+            { setPicker(null) },
+        )
         "lang" -> ChoiceDialog(
             "App language",
             Lang.choices,
@@ -496,6 +523,40 @@ private fun SettingsDialogs(
                 },
             )
         }
+        "subskey" -> {
+            var text by remember { mutableStateOf(Store.subtitlesKey) }
+            AlertDialog(
+                onDismissRequest = { setPicker(null) },
+                containerColor = VipColors.Surface,
+                title = { Text("OpenSubtitles key", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column {
+                        Text(
+                            "Finds subtitles on the internet for movies and episodes (player menu > Subtitles from the internet). " +
+                                "Get a free key at opensubtitles.com (your profile > API consumers), then paste it here.",
+                            fontSize = 13.sp,
+                            color = VipColors.TextDim,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        TvTextField(text, { text = it }, "API key")
+                    }
+                },
+                confirmButton = {
+                    FocusBox(onClick = {
+                        Store.subtitlesKey = text
+                        setPicker(null)
+                        changed()
+                    }) { Text("Save") }
+                },
+                dismissButton = {
+                    FocusBox(onClick = {
+                        Store.subtitlesKey = ""
+                        setPicker(null)
+                        changed()
+                    }) { Text("Remove") }
+                },
+            )
+        }
         "panel" -> {
             var text by remember { mutableStateOf(com.vipplayer.app.data.Panel.url) }
             val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -535,6 +596,66 @@ private fun SettingsDialogs(
                         changed()
                         scope.launch { com.vipplayer.app.data.Panel.sync() }
                     }) { Text("Use default") }
+                },
+            )
+        }
+        "epgoffset" -> ChoiceDialog(
+            "TV guide time",
+            (-24..24).map { it * 30 }.map { it to offsetLabel(it) },
+            Store.epgOffsetMinutes,
+            { Store.epgOffsetMinutes = it; setPicker(null); changed() },
+            { setPicker(null) },
+        )
+        "proxy" -> {
+            var address by remember { mutableStateOf(Store.proxy) }
+            var user by remember { mutableStateOf(Store.proxyUser) }
+            var pass by remember { mutableStateOf(Store.proxyPassword) }
+            var error by remember { mutableStateOf<String?>(null) }
+            AlertDialog(
+                onDismissRequest = { setPicker(null) },
+                containerColor = VipColors.Surface,
+                title = { Text("Proxy", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                        Text(
+                            "Sends playlists, the TV guide and the streams through a proxy. " +
+                                "Write it as http://host:port or socks://host:port.",
+                            fontSize = 13.sp,
+                            color = VipColors.TextDim,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        TvTextField(address, { address = it; error = null }, "http://host:port", keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri)
+                        Spacer(Modifier.height(6.dp))
+                        TvTextField(user, { user = it }, "Username (optional)")
+                        Spacer(Modifier.height(6.dp))
+                        TvTextField(pass, { pass = it }, "Password (optional)", password = true)
+                        error?.let {
+                            Spacer(Modifier.height(6.dp))
+                            Text(it, color = Color(0xFFFF6B6B), fontSize = 13.sp)
+                        }
+                    }
+                },
+                confirmButton = {
+                    FocusBox(onClick = {
+                        val parsed = com.vipplayer.app.data.AppProxy.parse(address)
+                        if (address.isNotBlank() && parsed == null) {
+                            error = "Write it as http://host:port or socks://host:port"
+                        } else {
+                            Store.proxy = parsed?.toString() ?: ""
+                            Store.proxyUser = user
+                            Store.proxyPassword = pass
+                            setPicker(null)
+                            changed()
+                            Toast.makeText(ctx, com.vipplayer.app.ui.Lang.t(if (parsed == null) "Proxy off" else "Proxy on"), Toast.LENGTH_SHORT).show()
+                        }
+                    }) { Text("Save") }
+                },
+                dismissButton = {
+                    FocusBox(onClick = {
+                        Store.proxy = ""
+                        setPicker(null)
+                        changed()
+                    }) { Text("Turn off") }
                 },
             )
         }

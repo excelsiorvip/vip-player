@@ -71,6 +71,14 @@
             android:theme="@style/Theme.Vip.Player" />
 
         <activity
+            android:name=".VlcPlayerActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
+            android:theme="@style/Theme.Vip.Player" />
+
+        <activity
             android:name=".MultiScreenActivity"
             android:exported="false"
             android:screenOrientation="sensorLandscape"
@@ -79,6 +87,10 @@
 
         <service
             android:name=".background.RecordingService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+        <service
+            android:name=".background.DownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 

@@ -105,21 +105,74 @@ data class Channel(
     val group: String,
     val epgId: String = "",
     val added: Long = 0,
+    /** A radio station: the provider marked it (Xtream radio_streams, M3U radio="true"). */
+    val radio: Boolean = false,
 ) {
     val isSeriesRef: Boolean get() = url.startsWith("series:")
+
+    /** Radio, as marked by the provider or by the name of its category. */
+    val isRadio: Boolean get() = radio || isRadioCategory(group)
 }
 
-/** A prepared list: items plus a group index, built once off the UI thread. */
-class ChannelData(val channels: List<Channel>) {
-    val byGroup: Map<String, List<Channel>>
-    val groups: List<String>
+private val radioWords = Regex("""\bradio|\bradyo|راديو|إذاعة|اذاعة|רדיו""", RegexOption.IGNORE_CASE)
 
-    init {
-        val m = LinkedHashMap<String, ArrayList<Channel>>()
-        for (c in channels) m.getOrPut(c.group) { ArrayList() }.add(c)
-        byGroup = m
-        groups = m.keys.toList()
+/** True for a category that holds radio stations ("Radio", "Radios FR", "راديو"…). */
+fun isRadioCategory(group: String): Boolean = radioWords.containsMatchIn(group)
+
+/**
+ * A prepared list: items plus a group index, built once off the UI thread.
+ * [groups] is the category order shown: the provider's, or the one the person arranged.
+ */
+class ChannelData private constructor(
+    val channels: List<Channel>,
+    val byGroup: Map<String, List<Channel>>,
+    val groups: List<String>,
+) {
+    constructor(channels: List<Channel>) : this(channels, index(channels))
+
+    private constructor(channels: List<Channel>, m: Map<String, List<Channel>>) : this(channels, m, m.keys.toList())
+
+    /** The same list with the categories in [order] first (others keep their place after them). */
+    fun ordered(order: List<String>): ChannelData {
+        if (order.isEmpty()) return this
+        val seen = HashSet<String>()
+        val first = order.filter { it in byGroup && seen.add(it) }
+        return ChannelData(channels, byGroup, first + groups.filter { it !in seen })
     }
+
+    private companion object {
+        fun index(channels: List<Channel>): Map<String, List<Channel>> {
+            val m = LinkedHashMap<String, ArrayList<Channel>>()
+            for (c in channels) m.getOrPut(c.group) { ArrayList() }.add(c)
+            return m
+        }
+    }
+}
+
+/**
+ * [groups] with [group] moved one visible place up ([delta] = -1), down (+1) or to the top (0).
+ * Hidden categories ([visible] false) are stepped over.
+ */
+fun moveGroup(groups: List<String>, group: String, delta: Int, visible: (String) -> Boolean = { true }): List<String> {
+    val i = groups.indexOf(group)
+    if (i < 0) return groups
+    val l = groups.toMutableList()
+    l.removeAt(i)
+    val at = when {
+        delta == 0 -> 0
+        delta < 0 -> {
+            var j = i - 1
+            while (j >= 0 && !visible(l[j])) j--
+            j.coerceAtLeast(0)
+        }
+        else -> {
+            var j = i
+            while (j < l.size && !visible(l[j])) j++
+            (j + 1).coerceAtMost(l.size)
+        }
+    }
+    l.add(at, group)
+    return l
 }
 
 data class Season(val name: String, val episodes: List<Channel>)

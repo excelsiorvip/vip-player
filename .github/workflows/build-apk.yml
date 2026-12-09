@@ -37,6 +37,8 @@ jobs:
         env:
           # Optional: built-in TMDB key for actor photos (repository secret, never in the code).
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          # Optional: built-in OpenSubtitles key for subtitles from the internet (repository secret).
+          OPENSUBTITLES_API_KEY: ${{ secrets.OPENSUBTITLES_API_KEY }}
           # Optional: the admin panel address, e.g. https://panel.example.com (repository variable).
           PANEL_URL: ${{ vars.PANEL_URL }}
         run: |

@@ -23,9 +23,15 @@ android {
         targetSdk = 35
         versionCode = 100 + runNumber
         versionName = "0.4.$runNumber"
+        // ARM only: every phone and TV box. Keeps the APK about half the size now that it carries
+        // the VLC engine (x86 emulators on Android 11+ still run it through their ARM translation).
+        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
         // Built-in TMDB key, from the CI secret TMDB_API_KEY (empty when not set).
         val tmdb = (System.getenv("TMDB_API_KEY") ?: "").filter { it.isLetterOrDigit() || it in "._-" }
         buildConfigField("String", "TMDB_KEY", "\"$tmdb\"")
+        // Built-in OpenSubtitles key (subtitles from the internet), from the CI secret OPENSUBTITLES_API_KEY.
+        val subs = (System.getenv("OPENSUBTITLES_API_KEY") ?: "").filter { it.isLetterOrDigit() || it in "._-" }
+        buildConfigField("String", "OPENSUBTITLES_KEY", "\"$subs\"")
         // Admin panel address, from the CI variable PANEL_URL (empty = no panel; can be set in Settings).
         val panel = (System.getenv("PANEL_URL") ?: "").trim().filter { it.isLetterOrDigit() || it in ":/._-" }
         buildConfigField("String", "PANEL_URL", "\"$panel\"")
@@ -77,6 +83,11 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
+        jniLibs {
+            // Compressed in the APK (smaller download); unpacked once at install.
+            useLegacyPackaging = true
+            pickFirsts += "**/libc++_shared.so"
+        }
     }
 }
 
@@ -104,6 +115,9 @@ dependencies {
     implementation("androidx.tvprovider:tvprovider:1.0.0")
     implementation("androidx.mediarouter:mediarouter:1.7.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
+
+    // Second player engine (Settings > Player engine): plays what ExoPlayer cannot.
+    implementation("org.videolan.android:libvlc-all:3.7.2")
 
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")

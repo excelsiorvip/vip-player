@@ -43,6 +43,7 @@ import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SportsSoccer
+import androidx.compose.material.icons.outlined.Radio
 import androidx.compose.material.icons.outlined.Thunderstorm
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.outlined.WaterDrop
@@ -199,6 +200,7 @@ fun DashboardScreen(playlist: Playlist, nav: Nav) {
             Row(Modifier.weight(0.3f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 val m = Modifier.weight(1f).fillMaxHeight()
                 SmallTile(Icons.Outlined.SportsSoccer, "Sports", m) { nav.push(Route.Sports(playlist)) }
+                SmallTile(Icons.Outlined.Radio, "Radio", m) { nav.push(Route.Radio(playlist)) }
                 SmallTile(Icons.Outlined.StarBorder, "Favorites", m) { nav.push(Route.Favorites(playlist)) }
                 SmallTile(Icons.Outlined.Person, "Account", m) { nav.push(Route.Account(playlist)) }
                 SmallTile(Icons.Outlined.Settings, "Settings", m) { nav.push(Route.Settings) }

@@ -136,6 +136,9 @@ object PlayerQueue {
     /** A catch-up programme: seekable, not saved in history. */
     var catchup = false
 
+    /** ExoPlayer was picked by hand in the VLC player: do not switch back to VLC on errors. */
+    var noFallback = false
+
     fun set(
         playlistId: String,
         channels: List<Channel>,
@@ -151,6 +154,7 @@ object PlayerQueue {
         this.autoNext = autoNext
         this.fromStart = fromStart
         this.catchup = false
+        this.noFallback = false
     }
 }
 
@@ -249,6 +253,9 @@ class PlayerActivity : ComponentActivity() {
             if (++tickCount % 10 == 0 && player.isPlaying) saveProgress()
             if (showStats && tickCount % 2 == 0) stats = readStats()
             updateEpisodeHelpers()
+            // Radio and other sound-only streams: show the station's logo instead of a black screen.
+            audioOnly = player.playbackState == Player.STATE_READY && player.videoSize.width == 0 &&
+                player.currentTracks.groups.none { it.type == C.TRACK_TYPE_VIDEO }
             val sa = sleepAt
             if (sa > 0) {
                 val left = sa - System.currentTimeMillis()
@@ -324,6 +331,8 @@ class PlayerActivity : ComponentActivity() {
 
     // ---------------------------------------------------------------- extras
 
+    /** Playing sound only (radio): the logo is shown in place of the picture. */
+    private var audioOnly by mutableStateOf(false)
     private var showStats by mutableStateOf(false)
     private var stats by mutableStateOf("")
     private var sleepAt = 0L
@@ -618,7 +627,25 @@ class PlayerActivity : ComponentActivity() {
                     open()
                     return
                 }
+                // A format ExoPlayer cannot play, or a stream that keeps failing: VLC takes over (Auto engine).
+                if (autoFallback && (error.errorCode in formatErrors || retries >= 2)) {
+                    switchToVlc()
+                    return
+                }
                 reconnect("Stream error")
+            }
+
+            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                // Sound or picture this device cannot decode (AC3, DTS, some HEVC...): ExoPlayer would
+                // play without it, so the VLC engine takes over instead (Auto engine).
+                if (!autoFallback || casting) return
+                for (type in listOf(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO)) {
+                    val groups = tracks.groups.filter { it.type == type }
+                    if (groups.isNotEmpty() && groups.none { it.isSupported }) {
+                        switchToVlc()
+                        return
+                    }
+                }
             }
     }
 
@@ -692,6 +719,10 @@ class PlayerActivity : ComponentActivity() {
         val max = Store.reconnectTries
         retries++
         if (max == 0 || (max > 0 && retries > max)) {
+            if (autoFallback) {
+                switchToVlc()
+                return
+            }
             status = "$why. The channel may be offline."
             return
         }
@@ -699,6 +730,34 @@ class PlayerActivity : ComponentActivity() {
         status = "$why, reconnecting ($retries)…"
         retryPending = true
         handler.postDelayed(retry, if (retries < 3) 1_000L else if (retries < 10) 3_000L else 10_000L)
+    }
+
+    /** Auto engine: switch to VLC when ExoPlayer cannot play a stream. */
+    private val autoFallback: Boolean
+        get() = Store.engine == "auto" && !PlayerQueue.noFallback && !channel.url.startsWith("file:")
+
+    private val formatErrors = setOf(
+        PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+        PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
+        PlaybackException.ERROR_CODE_DECODING_FAILED,
+        PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+        PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+        PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+        PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+        PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
+        PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
+    )
+
+    /** Hands the same item over to the VLC engine, at the same place. */
+    private fun switchToVlc() {
+        if (isFinishing) return
+        saveProgress()
+        PlayerQueue.index = index
+        handler.removeCallbacksAndMessages(null)
+        player.stop()
+        Toast.makeText(this, com.vipplayer.app.ui.Lang.t("Playing with the VLC engine"), Toast.LENGTH_SHORT).show()
+        VlcPlayerActivity.start(this)
+        finish()
     }
 
     private fun zap(delta: Int) {
@@ -804,6 +863,7 @@ class PlayerActivity : ComponentActivity() {
         val items = ArrayList<Pair<String, () -> Unit>>()
         items.add("Audio track" to { trackDialog(C.TRACK_TYPE_AUDIO, "Audio track") })
         items.add("Subtitles" to { trackDialog(C.TRACK_TYPE_TEXT, "Subtitles") })
+        if (!live || PlayerQueue.catchup) items.add("Subtitles from the internet" to { OnlineSubtitlesUi.show(this, ch) { addSubtitleFile(it) } })
         items.add("Picture size" to { cycleResize() })
         items.add(
             (if (fav) "Remove from favorites" else "Add to favorites") to {
@@ -823,6 +883,7 @@ class PlayerActivity : ComponentActivity() {
             )
         }
         items.add("Subtitle delay" to { subtitleDelayDialog() })
+        if (!casting && !ch.url.startsWith("file:")) items.add("Play with the VLC engine" to { switchToVlc() })
         if (!live || PlayerQueue.catchup) items.add("Playback speed" to { speedDialog() })
         items.add((if (sleepAt > 0) "Sleep timer ($sleepLeft left)" else "Sleep timer") to { sleepDialog() })
         items.add(
@@ -842,6 +903,24 @@ class PlayerActivity : ComponentActivity() {
             .setItems(items.map { it.first }.toTypedArray()) { _, which -> items[which].second() }
             .setOnDismissListener { showOverlay() }
             .show()
+    }
+
+    /** Adds a downloaded subtitle file to what is playing, at the same place, and turns subtitles on. */
+    private fun addSubtitleFile(f: java.io.File) {
+        val cur = player.currentMediaItem ?: return
+        val pos = player.currentPosition
+        val sub = MediaItem.SubtitleConfiguration.Builder(android.net.Uri.fromFile(f))
+            .setMimeType(MimeTypes.APPLICATION_SUBRIP)
+            .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+            .setLabel("Internet")
+            .build()
+        player.setMediaItem(cur.buildUpon().setSubtitleConfigurations(listOf(sub)).build(), pos)
+        player.prepare()
+        player.playWhenReady = true
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            .setSelectUndeterminedTextLanguage(true)
+            .build()
     }
 
     /** Records the current channel until the programme on now ends (or one hour without a guide). */
@@ -1047,6 +1126,15 @@ class PlayerActivity : ComponentActivity() {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             AndroidView(factory = { playerView }, modifier = Modifier.fillMaxSize())
             AndroidView(factory = { subtitles }, modifier = Modifier.fillMaxSize())
+            if (audioOnly && !inPip) {
+                Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Logo(channel.logo, channel.name, 160.dp)
+                    Spacer(Modifier.height(16.dp))
+                    Text(channel.name, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(4.dp))
+                    Text(if (paused) "Paused" else "Playing", color = VipColors.Accent, fontSize = 14.sp)
+                }
+            }
             if (showStats && !inPip) {
                 Text(
                     stats,

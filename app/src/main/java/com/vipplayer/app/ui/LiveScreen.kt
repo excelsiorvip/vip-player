@@ -110,10 +110,15 @@ private const val L_LOCK = "\u0000lock"
  */
 @OptIn(UnstableApi::class)
 @Composable
-fun LiveScreen(playlist: Playlist, nav: Nav, sportsOnly: Boolean = false) {
-    // Sports: only the provider's sports categories.
-    fun prep(cd: ChannelData?): ChannelData? =
-        if (cd == null || !sportsOnly) cd else ChannelData(cd.channels.filter { com.vipplayer.app.data.isSportsCategory(it.group) })
+fun LiveScreen(playlist: Playlist, nav: Nav, sportsOnly: Boolean = false, radioOnly: Boolean = false) {
+    // Sports: only the provider's sports categories. Radio: only radio stations.
+    fun prep(cd: ChannelData?): ChannelData? = when {
+        cd == null -> null
+        sportsOnly -> ChannelData(cd.channels.filter { com.vipplayer.app.data.isSportsCategory(it.group) }).ordered(cd.groups)
+        radioOnly -> ChannelData(cd.channels.filter { it.isRadio }).ordered(cd.groups)
+        else -> cd
+    }
+    val filtered = sportsOnly || radioOnly
     val ctx = LocalContext.current
     val section = Section.LIVE
     var data by remember { mutableStateOf(prep(Store.cached(playlist.id, section))) }
@@ -144,7 +149,7 @@ fun LiveScreen(playlist: Playlist, nav: Nav, sportsOnly: Boolean = false) {
         }
     }
 
-    var category by rememberSaveable { mutableStateOf(if (sportsOnly) L_ALL else Store.lastCategory(playlist.id, section) ?: L_ALL) }
+    var category by rememberSaveable { mutableStateOf(if (filtered) L_ALL else Store.lastCategory(playlist.id, section) ?: L_ALL) }
     var catQuery by rememberSaveable { mutableStateOf("") }
     var chQuery by rememberSaveable { mutableStateOf("") }
     var hidden by remember { mutableStateOf(Store.hiddenCategories(playlist.id, section)) }
@@ -165,7 +170,7 @@ fun LiveScreen(playlist: Playlist, nav: Nav, sportsOnly: Boolean = false) {
         }
         category = c
         chQuery = ""
-        if (!sportsOnly) Store.setLastCategory(playlist.id, section, c)
+        if (!filtered) Store.setLastCategory(playlist.id, section, c)
     }
 
     // ---- Preview player: one player, reused for every channel.
@@ -249,7 +254,7 @@ fun LiveScreen(playlist: Playlist, nav: Nav, sportsOnly: Boolean = false) {
 
     fun fullScreen(list: List<Channel>, ch: Channel) {
         val i = list.indexOfFirst { it.url == ch.url }.coerceAtLeast(0)
-        if (LivePlayer.url == ch.url && !com.vipplayer.app.PlayerLauncher.usesExternal) LivePlayer.inFullscreen = true else player.stop()
+        if (LivePlayer.url == ch.url && !com.vipplayer.app.PlayerLauncher.usesExternal && !com.vipplayer.app.PlayerLauncher.usesVlc) LivePlayer.inFullscreen = true else player.stop()
         PlayerQueue.set(playlist.id, list.ifEmpty { listOf(ch) }, if (list.isEmpty()) 0 else i, live = true)
         com.vipplayer.app.PlayerLauncher.start(ctx)
     }
@@ -272,7 +277,7 @@ fun LiveScreen(playlist: Playlist, nav: Nav, sportsOnly: Boolean = false) {
         }
     }
 
-    Shell(playlist, nav, ShellTab.LIVE, if (sportsOnly) "Sports" else "Live", onRefresh = { reload++ }) {
+    Shell(playlist, nav, ShellTab.LIVE, if (sportsOnly) "Sports" else if (radioOnly) "Radio" else "Live", onRefresh = { reload++ }) {
       Box(
         Modifier.fillMaxSize().onPreviewKeyEvent { e ->
             val digit = when (e.nativeKeyEvent.keyCode) {
@@ -356,7 +361,7 @@ fun LiveScreen(playlist: Playlist, nav: Nav, sportsOnly: Boolean = false) {
             unlockTick++
             category = c
             chQuery = ""
-            if (!sportsOnly) Store.setLastCategory(playlist.id, section, c)
+            if (!filtered) Store.setLastCategory(playlist.id, section, c)
         },
         onChanged = {
             hidden = Store.hiddenCategories(playlist.id, section)
