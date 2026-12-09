@@ -23,6 +23,9 @@ android {
         targetSdk = 35
         versionCode = 100 + runNumber
         versionName = "0.4.$runNumber"
+        // ARM only: every phone and TV box. Keeps the APK about half the size now that it carries
+        // the VLC engine (x86 emulators on Android 11+ still run it through their ARM translation).
+        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
         // Built-in TMDB key, from the CI secret TMDB_API_KEY (empty when not set).
         val tmdb = (System.getenv("TMDB_API_KEY") ?: "").filter { it.isLetterOrDigit() || it in "._-" }
         buildConfigField("String", "TMDB_KEY", "\"$tmdb\"")
