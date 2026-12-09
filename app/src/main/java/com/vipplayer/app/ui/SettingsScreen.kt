@@ -91,14 +91,14 @@ private val settingGroups = listOf(
     SettingGroup("Playlists", Icons.Outlined.Autorenew, listOf("Automatic playlist update", "Update all playlists now")),
     SettingGroup("Languages", Icons.Outlined.RecordVoiceOver, listOf("App language", "Preferred audio language", "Subtitles")),
     SettingGroup("Subtitle style", Icons.Outlined.FormatSize, listOf("Subtitle size", "Subtitle colour", "Subtitle background")),
-    SettingGroup("Video player", Icons.Outlined.OpenInNew, listOf("Video player")),
+    SettingGroup("Video player", Icons.Outlined.OpenInNew, listOf("Video player", "Player engine")),
     SettingGroup(
         "Playback", Icons.Outlined.SlowMotionVideo,
         listOf("Autoplay next episode", "Skip intro button", "Auto frame rate", "Buffer size", "Auto-reconnect", "Decoder", "User agent"),
     ),
     SettingGroup("Parental control", Icons.Outlined.Lock, listOf("Parental PIN", "Show hidden categories")),
     SettingGroup("Theme", Icons.Outlined.ColorLens, listOf("Theme")),
-    SettingGroup("TMDB", Icons.Outlined.VpnKey, listOf("TMDB key (actor photos)")),
+    SettingGroup("Online keys", Icons.Outlined.VpnKey, listOf("TMDB key (actor photos)", "Subtitles from the internet")),
     SettingGroup("Backup", Icons.Outlined.Backup, listOf("Back up", "Restore")),
     SettingGroup("Start-up", Icons.Outlined.PowerSettingsNew, listOf("Open on device start", "Start on the last channel")),
     SettingGroup("Clear cache", Icons.Outlined.CleaningServices, listOf("Clear cache")),
@@ -356,6 +356,7 @@ private fun settingRows(
             Store.subtitleBackground = !Store.subtitleBackground
         },
         Triple(Icons.Outlined.OpenInNew, "Video player", PlayerLauncher.choices.firstOrNull { it.first == Store.externalPlayer }?.second ?: "VIP Player") to { setPicker("player") },
+        Triple(Icons.Outlined.SlowMotionVideo, "Player engine", PlayerLauncher.engines.firstOrNull { it.first == Store.engine }?.second ?: "Automatic") to { setPicker("engine") },
         Triple(Icons.Outlined.SkipNext, "Autoplay next episode", if (Store.autoplayNext) "On: 15 s countdown in the end credits" else "Off") to {
             Store.autoplayNext = !Store.autoplayNext
         },
@@ -370,6 +371,11 @@ private fun settingRows(
         Triple(Icons.Outlined.VpnLock, "Proxy", com.vipplayer.app.data.AppProxy.current?.toString() ?: "Off") to { setPicker("proxy") },
         Triple(Icons.Outlined.Badge, "User agent", agentChoices.firstOrNull { it.first == Store.userAgent }?.second ?: "Custom") to { setPicker("agent") },
         Triple(Icons.Outlined.VpnKey, "TMDB key (actor photos)", if (Store.tmdbKey.isNotBlank()) "Your own key" else if (com.vipplayer.app.BuildConfig.TMDB_KEY.isNotEmpty()) "Built in. Optional: use your own key" else "Not set") to { setPicker("tmdb") },
+        Triple(
+            Icons.Outlined.Subtitles,
+            "Subtitles from the internet",
+            if (Store.subtitlesKey.isNotBlank()) "Your own OpenSubtitles key" else if (BuildConfig.OPENSUBTITLES_KEY.isNotEmpty()) "Built in. Optional: use your own key" else "Not set: add an OpenSubtitles key",
+        ) to { setPicker("subskey") },
         Triple(Icons.Outlined.ColorLens, "Theme", Palettes.firstOrNull { it.id == Store.theme }?.label ?: "Black & gold") to { setPicker("theme") },
         Triple(Icons.Outlined.LiveTv, "Start on the last channel", if (Store.openLastChannel) "On: the app opens playing it" else "Off") to {
             Store.openLastChannel = !Store.openLastChannel
@@ -462,6 +468,13 @@ private fun SettingsDialogs(
             { Store.externalPlayer = it; setPicker(null); changed() },
             { setPicker(null) },
         )
+        "engine" -> ChoiceDialog(
+            "Player engine",
+            PlayerLauncher.engines,
+            Store.engine,
+            { Store.engine = it; setPicker(null); changed() },
+            { setPicker(null) },
+        )
         "lang" -> ChoiceDialog(
             "App language",
             Lang.choices,
@@ -504,6 +517,40 @@ private fun SettingsDialogs(
                 dismissButton = {
                     FocusBox(onClick = {
                         Store.tmdbKey = ""
+                        setPicker(null)
+                        changed()
+                    }) { Text("Remove") }
+                },
+            )
+        }
+        "subskey" -> {
+            var text by remember { mutableStateOf(Store.subtitlesKey) }
+            AlertDialog(
+                onDismissRequest = { setPicker(null) },
+                containerColor = VipColors.Surface,
+                title = { Text("OpenSubtitles key", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column {
+                        Text(
+                            "Finds subtitles on the internet for movies and episodes (player menu > Subtitles from the internet). " +
+                                "Get a free key at opensubtitles.com (your profile > API consumers), then paste it here.",
+                            fontSize = 13.sp,
+                            color = VipColors.TextDim,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        TvTextField(text, { text = it }, "API key")
+                    }
+                },
+                confirmButton = {
+                    FocusBox(onClick = {
+                        Store.subtitlesKey = text
+                        setPicker(null)
+                        changed()
+                    }) { Text("Save") }
+                },
+                dismissButton = {
+                    FocusBox(onClick = {
+                        Store.subtitlesKey = ""
                         setPicker(null)
                         changed()
                     }) { Text("Remove") }

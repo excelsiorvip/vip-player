@@ -563,6 +563,11 @@ object Store {
         get() = prefs.getString("tmdb_key", "") ?: ""
         set(v) = prefs.edit().putString("tmdb_key", v.trim()).apply()
 
+    /** The person's own OpenSubtitles API key; empty = the built-in one. */
+    var subtitlesKey: String
+        get() = prefs.getString("opensubtitles_key", "") ?: ""
+        set(v) = prefs.edit().putString("opensubtitles_key", v.trim()).apply()
+
     /** The playlist opened last (TV home rows and voice search use it). */
     var lastPlaylistId: String
         get() = prefs.getString("last_playlist", "") ?: ""
@@ -596,6 +601,11 @@ object Store {
         set(v) = prefs.edit().putString("user_agent", v.trim()).apply()
 
     val streamAgent: String get() = userAgent.ifBlank { USER_AGENT }
+
+    /** Player engine: "auto" (ExoPlayer, VLC when it fails), "exo" or "vlc". */
+    var engine: String
+        get() = prefs.getString("engine", "auto") ?: "auto"
+        set(v) = prefs.edit().putString("engine", v).apply()
 
     /** Proxy for every connection: "" = none, "http://host:port" or "socks://host:port". */
     var proxy: String

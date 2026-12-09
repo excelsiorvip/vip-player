@@ -19,6 +19,16 @@ object PlayerLauncher {
 
     val usesExternal: Boolean get() = Store.externalPlayer.isNotEmpty()
 
+    /** Settings > Player engine is VLC: the live preview's player is not handed over. */
+    val usesVlc: Boolean get() = Store.engine == "vlc"
+
+    /** Settings > Player engine. */
+    val engines = listOf(
+        "auto" to "Automatic (ExoPlayer, VLC when a stream fails)",
+        "exo" to "ExoPlayer only",
+        "vlc" to "VLC",
+    )
+
     fun start(ctx: Context) {
         val ext = Store.externalPlayer
         val ch = PlayerQueue.channels.getOrNull(PlayerQueue.index)
@@ -41,6 +51,11 @@ object PlayerLauncher {
     }
 
     private fun internal(ctx: Context) {
+        val ch = PlayerQueue.channels.getOrNull(PlayerQueue.index)
+        if (usesVlc && ch != null && !ch.url.startsWith("file:")) {
+            VlcPlayerActivity.start(ctx)
+            return
+        }
         ctx.startActivity(Intent(ctx, PlayerActivity::class.java))
     }
 }
