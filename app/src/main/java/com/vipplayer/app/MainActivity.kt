@@ -54,6 +54,7 @@ sealed interface Route {
     data class Account(val playlist: Playlist) : Route
     data class Sports(val playlist: Playlist) : Route
     data class Radio(val playlist: Playlist) : Route
+    data class Downloads(val playlist: Playlist) : Route
     data class Offers(val playlist: Playlist) : Route
     data class Favorites(val playlist: Playlist) : Route
     data class Actor(val playlist: Playlist, val tv: Boolean, val person: com.vipplayer.app.data.CastMember) : Route
@@ -105,6 +106,8 @@ class MainActivity : ComponentActivity() {
             systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
         setContent { VipTheme { TvScrolling { AppRoot() } } }
+        // Downloads that were going when the app closed carry on.
+        com.vipplayer.app.background.Downloads.kick()
         if (savedInstanceState == null && intent?.action == android.content.Intent.ACTION_MAIN) openLastChannel()
     }
 
@@ -213,6 +216,7 @@ private fun AppRoot() {
                 is Route.Account -> com.vipplayer.app.ui.AccountScreen(top.playlist, nav)
                 is Route.Sports -> LiveScreen(top.playlist, nav, sportsOnly = true)
                 is Route.Radio -> LiveScreen(top.playlist, nav, radioOnly = true)
+                is Route.Downloads -> com.vipplayer.app.ui.DownloadsScreen(top.playlist, nav)
                 is Route.Offers -> com.vipplayer.app.ui.OffersScreen()
                 is Route.Favorites -> com.vipplayer.app.ui.FavoritesScreen(top.playlist, nav)
                 is Route.Series -> SeriesScreen(top.playlist, top.series, nav)

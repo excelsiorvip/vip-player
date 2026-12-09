@@ -15,12 +15,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -93,6 +95,16 @@ fun MovieScreen(playlist: Playlist, movie: Channel, nav: com.vipplayer.app.Nav) 
                     ActionButton(Icons.Filled.PlayArrow, "Play", { play(true) }, first, primary = true)
                 }
                 trailerUrl(info.trailer)?.let { TrailerButton(it) }
+                val downloads by com.vipplayer.app.background.Downloads.list.collectAsState()
+                ActionButton(
+                    Icons.Filled.Download,
+                    downloadLabel(movie.url, downloads),
+                    {
+                        val d = com.vipplayer.app.background.Downloads.find(movie.url)
+                        if (d != null && d.status == com.vipplayer.app.background.DlStatus.DONE) nav.push(com.vipplayer.app.Route.Downloads(playlist))
+                        else startDownload(ctx, playlist.id, movie)
+                    },
+                )
                 ActionButton(
                     if (fav) Icons.Filled.Star else Icons.Filled.StarBorder,
                     if (fav) "In favorites" else "Add to favorites",

@@ -19,6 +19,7 @@ class VipApplication : Application(), ImageLoaderFactory {
         com.vipplayer.app.ui.VipColors.load()
         com.vipplayer.app.background.Reminders.init(this)
         com.vipplayer.app.background.Recordings.init(this)
+        com.vipplayer.app.background.Downloads.init(this)
     }
 
     /**

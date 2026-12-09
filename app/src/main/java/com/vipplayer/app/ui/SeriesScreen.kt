@@ -22,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -132,6 +133,13 @@ fun SeriesScreen(playlist: Playlist, series: Channel, nav: com.vipplayer.app.Nav
                     }
                 }
                 val eps = s[sel].episodes
+                val downloads by com.vipplayer.app.background.Downloads.list.collectAsState()
+                Text(
+                    "Long-press an episode to download it",
+                    fontSize = 12.sp,
+                    color = VipColors.TextDim,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
                 LazyColumn(contentPadding = PaddingValues(8.dp)) {
                     itemsIndexed(eps) { i, ep ->
                         val prog = remember(ep.url, tick) { Store.progress(playlist.id, ep.url) }
@@ -140,6 +148,8 @@ fun SeriesScreen(playlist: Playlist, series: Channel, nav: com.vipplayer.app.Nav
                                 PlayerQueue.set(playlist.id, eps, i, live = false, autoNext = true)
                                 com.vipplayer.app.PlayerLauncher.start(ctx)
                             },
+                            // Long press: download the episode to watch without internet.
+                            onLongClick = { startDownload(ctx, playlist.id, ep.copy(name = "${series.name} · ${ep.name}")) },
                             padding = PaddingValues(10.dp),
                             modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
                         ) {
@@ -150,6 +160,11 @@ fun SeriesScreen(playlist: Playlist, series: Channel, nav: com.vipplayer.app.Nav
                                 }
                                 Spacer(Modifier.width(12.dp))
                                 Text(ep.name, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                val dl = downloads.firstOrNull { it.channel.url == ep.url }
+                                if (dl != null) {
+                                    Text(downloadLabel(ep.url, downloads), fontSize = 12.sp, color = VipColors.TextDim)
+                                    Spacer(Modifier.width(8.dp))
+                                }
                                 Icon(Icons.Filled.PlayArrow, null)
                             }
                         }

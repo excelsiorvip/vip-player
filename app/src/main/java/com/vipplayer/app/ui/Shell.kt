@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.CalendarViewWeek
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.PlayCircle
@@ -62,7 +63,7 @@ val PanelColor = Color(0x33000000)
 val PanelBorder = Color(0x1FFFFFFF)
 
 /** Which sidebar entry is lit. */
-enum class ShellTab { SEARCH, LIVE, MOVIES, SERIES, GUIDE, RECORDINGS }
+enum class ShellTab { SEARCH, LIVE, MOVIES, SERIES, GUIDE, RECORDINGS, DOWNLOADS }
 
 /**
  * Screen frame: a slim icon sidebar on the left, a title bar with the date
@@ -104,6 +105,9 @@ fun Shell(
             }
             RailIcon(Icons.Outlined.Videocam, "Recordings", tab == ShellTab.RECORDINGS) {
                 if (tab != ShellTab.RECORDINGS) nav.replace(Route.Recordings(playlist))
+            }
+            RailIcon(Icons.Outlined.Download, "Downloads", tab == ShellTab.DOWNLOADS) {
+                if (tab != ShellTab.DOWNLOADS) nav.replace(Route.Downloads(playlist))
             }
             if (onRefresh != null) RailIcon(Icons.Outlined.Refresh, "Update list", false, onClick = onRefresh)
             Spacer(Modifier.height(10.dp))

@@ -89,6 +89,10 @@
             android:name=".background.RecordingService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <service
+            android:name=".background.DownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
         <receiver
             android:name=".background.ReminderReceiver"
