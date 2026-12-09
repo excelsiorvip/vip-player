@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.vipplayer.app.Updater
 import kotlinx.coroutines.CancellationException
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.launch
 
 /** Checks at app start (and when the admin panel publishes a version); shows "Update available". */
@@ -36,7 +37,25 @@ fun UpdateCheck() {
     var update by remember { mutableStateOf<Updater.Update?>(null) }
     var downloading by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(com.vipplayer.app.data.Panel.status?.update?.versionCode) { update = Updater.check() }
+    // TV boxes keep the app open for days, so check whenever it comes back to the screen and
+    // every few hours while it stays open, not only once at start-up.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(com.vipplayer.app.data.Panel.status?.update?.versionCode) {
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                if (!downloading) Updater.check()?.let { update = it }
+                kotlinx.coroutines.delay(6 * 60 * 60_000L)
+            }
+        }
+    }
+    // Settings > Check for updates.
+    val manual = Updater.manualChecks
+    LaunchedEffect(manual) {
+        if (manual == 0) return@LaunchedEffect
+        val found = Updater.check()
+        if (found != null) update = found
+        else Toast.makeText(ctx, com.vipplayer.app.ui.Lang.t("You have the latest version"), Toast.LENGTH_LONG).show()
+    }
     val u = update ?: return
 
     fun start() {
