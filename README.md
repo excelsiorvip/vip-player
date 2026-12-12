@@ -2,7 +2,8 @@
 
 A fast IPTV player for Android phones, tablets, Android TV and TV boxes.
 Native Android: Kotlin, Jetpack Compose, ExoPlayer (Media3) and a second engine, VLC (libVLC).
-One APK for every ARM phone, tablet and TV box (32 and 64 bit), Android 5.0 and newer.
+Android 5.0 and newer. `VIP-Player.apk` works on every ARM phone, tablet and TV box; smaller
+`VIP-Player-arm64-v8a.apk` and `VIP-Player-armeabi-v7a.apk` are built for each CPU type, and in-app updates download the one for the device.
 
 ## Features
 - Playlists from an **Xtream Codes login** or an **M3U link**.
@@ -21,7 +22,7 @@ One APK for every ARM phone, tablet and TV box (32 and 64 bit), Android 5.0 and 
 - Touch: tap = info, swipe up/down = next/previous channel.
 
 ## Build
-Every push to `main` builds `VIP-Player.apk` on GitHub Actions and publishes it to the **latest** release.
+Every push to `main` builds `VIP-Player.apk` and the two per-CPU APKs on GitHub Actions and publishes it to the **latest** release.
 Locally: open in Android Studio, or `./gradlew assembleRelease`.
 
 Builds are signed with the test key in `app/debug.keystore`, so new builds install over old ones.

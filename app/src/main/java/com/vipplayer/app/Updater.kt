@@ -57,9 +57,33 @@ object Updater {
                 val j = JSONObject(res.body?.string() ?: return@use null)
                 val code = j.optInt("versionCode", 0)
                 if (code <= BuildConfig.VERSION_CODE) return@use null
+                // "apk" is the universal APK; download() picks the small one for this device next to it.
                 Update(code, j.optString("versionName", "$code"), j.optString("apk", "$BASE/VIP-Player.apk"))
             }
         }.getOrNull()
+    }
+
+    /**
+     * The CPU type this device's APK is built for: each build has a small APK per type next to the
+     * universal VIP-Player.apk. Null (use the universal APK) on x86 devices and anything else.
+     */
+    fun deviceAbi(): String? {
+        val abis = Build.SUPPORTED_ABIS.orEmpty()
+        return when (abis.firstOrNull()) {
+            "arm64-v8a" -> "arm64-v8a"
+            "armeabi-v7a", "armeabi" -> if ("armeabi-v7a" in abis) "armeabi-v7a" else null
+            else -> null
+        }
+    }
+
+    /**
+     * Links to try, best first: for a link to the universal VIP-Player.apk (GitHub, or the link the
+     * panel published), the small APK for this device in the same place, then the link itself.
+     */
+    internal fun candidates(url: String, abi: String?): List<String> {
+        val m = Regex("""^(.*/)VIP-Player\.apk(\?.*)?$""").find(url) ?: return listOf(url)
+        if (abi == null) return listOf(url)
+        return listOf("${m.groupValues[1]}VIP-Player-$abi.apk${m.groupValues[2]}", url)
     }
 
     /** Downloads the APK, reporting progress from 0 to 1 (or -1 when the size is unknown). */
@@ -68,32 +92,48 @@ object Updater {
             val dir = File(context.cacheDir, "updates").apply { mkdirs() }
             dir.listFiles()?.forEach { it.delete() }
             val file = File(dir, "VIP-Player-${update.versionCode}.apk")
-            val req = Request.Builder().url(update.apkUrl).build()
-            Net.client.newCall(req).execute().use { res ->
-                if (!res.isSuccessful) throw IOException("Download failed (HTTP ${res.code})")
-                val body = res.body ?: throw IOException("Empty download")
-                val total = body.contentLength()
-                body.byteStream().use { input ->
-                    file.outputStream().use { out ->
-                        val buf = ByteArray(64 * 1024)
-                        var done = 0L
-                        var lastReport = 0L
-                        while (true) {
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            out.write(buf, 0, n)
-                            done += n
-                            if (done - lastReport > 128 * 1024) {
-                                lastReport = done
-                                val f = if (total > 0) done.toFloat() / total else -1f
-                                withContext(Dispatchers.Main) { progress(f) }
-                            }
+            val urls = candidates(update.apkUrl, deviceAbi())
+            var lastError: IOException? = null
+            for ((i, url) in urls.withIndex()) {
+                try {
+                    fetch(url, file, progress)
+                    return@withContext file
+                } catch (e: IOException) {
+                    // The small APK may be missing (an older build, or a link hosted elsewhere): use the next link.
+                    lastError = e
+                    file.delete()
+                    if (i == urls.lastIndex) throw e
+                }
+            }
+            throw lastError ?: IOException("Download failed")
+        }
+
+    private suspend fun fetch(url: String, file: File, progress: (Float) -> Unit) {
+        val req = Request.Builder().url(url).build()
+        Net.client.newCall(req).execute().use { res ->
+            if (!res.isSuccessful) throw IOException("Download failed (HTTP ${res.code})")
+            val body = res.body ?: throw IOException("Empty download")
+            val total = body.contentLength()
+            body.byteStream().use { input ->
+                file.outputStream().use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    var done = 0L
+                    var lastReport = 0L
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        done += n
+                        if (done - lastReport > 128 * 1024) {
+                            lastReport = done
+                            val f = if (total > 0) done.toFloat() / total else -1f
+                            withContext(Dispatchers.Main) { progress(f) }
                         }
                     }
                 }
             }
-            file
         }
+    }
 
     /** Android 8+ asks once to allow installing from this app. */
     fun canInstall(context: Context): Boolean =

@@ -23,9 +23,8 @@ android {
         targetSdk = 35
         versionCode = 100 + runNumber
         versionName = "0.4.$runNumber"
-        // ARM only: every phone and TV box. Keeps the APK about half the size now that it carries
-        // the VLC engine (x86 emulators on Android 11+ still run it through their ARM translation).
-        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
+        // Only the languages the app speaks (lang.tsv): drops other languages' text from the libraries.
+        resourceConfigurations += listOf("en", "fr", "ar", "iw", "he")
         // Built-in TMDB key, from the CI secret TMDB_API_KEY (empty when not set).
         val tmdb = (System.getenv("TMDB_API_KEY") ?: "").filter { it.isLetterOrDigit() || it in "._-" }
         buildConfigField("String", "TMDB_KEY", "\"$tmdb\"")
@@ -64,6 +63,18 @@ android {
         }
     }
 
+    // One small APK per CPU type (most of the size is the VLC engine, built per CPU), plus a universal
+    // ARM APK for first installs. In-app updates download the small one for the device (Updater).
+    // ARM only: every phone and TV box (x86 emulators on Android 11+ run ARM through translation).
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("armeabi-v7a", "arm64-v8a")
+            isUniversalApk = true
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -81,9 +92,18 @@ android {
     }
     packaging {
         resources {
-            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += listOf(
+                "/META-INF/{AL2.0,LGPL2.1}",
+                "/META-INF/*.version",
+                "/META-INF/*.kotlin_module",
+                "/kotlin/**",
+                "/kotlin-tooling-metadata.json",
+                "DebugProbesKt.bin",
+            )
         }
         jniLibs {
+            // Keeps x86 libraries out of the universal APK (the splits above are ARM only).
+            excludes += listOf("lib/x86/**", "lib/x86_64/**")
             // Compressed in the APK (smaller download); unpacked once at install.
             useLegacyPackaging = true
             pickFirsts += "**/libc++_shared.so"
