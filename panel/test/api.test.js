@@ -471,6 +471,19 @@ test('one-step activation, saved servers, linked devices, bulk messages', async 
     assert.equal((await call('/admin/api/devices/BB:00:00:00:00:01/links/BB:00:00:00:00:02', 'DELETE')).status, 200);
     h = (await call('/api/v1/hello', 'POST', hello('BB:00:00:00:00:02'))).body;
     assert.equal(h.state, 'inactive');
+
+    // Moving the main device to a new TV: its linked TVs follow the new one and keep working.
+    await call('/admin/api/devices/BB:00:00:00:00:01/activate', 'POST', { kind: 'active', months: 1 });
+    assert.equal((await call('/admin/api/devices/BB:00:00:00:00:01/links', 'POST', { code: b.code })).status, 200);
+    const n = (await call('/api/v1/hello', 'POST', hello('BB:00:00:00:00:04'))).body;
+    r = await call('/admin/api/devices/BB:00:00:00:00:01/move', 'POST', { to: n.code });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.state, 'active');
+    h = (await call('/api/v1/hello', 'POST', hello('BB:00:00:00:00:02'))).body;
+    assert.equal(h.locked, false);
+    assert.equal(h.playlists[0].username, 'ahmed');
+    assert.equal((await call('/admin/api/devices/BB:00:00:00:00:04')).body.links.length, 1);
+    assert.equal((await call('/admin/api/devices/BB:00:00:00:00:01')).body.links.length, 0);
   } finally {
     server.close();
   }

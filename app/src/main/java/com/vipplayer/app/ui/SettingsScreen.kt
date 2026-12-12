@@ -580,7 +580,8 @@ private fun SettingsDialogs(
                     FocusBox(onClick = {
                         var v = text.trim()
                         if (v.isNotEmpty() && !v.startsWith("http://") && !v.startsWith("https://")) v = "https://$v"
-                        com.vipplayer.app.data.Panel.setUrl(v)
+                        // Empty means the built-in panel, so a provider's app cannot be cut off from its panel.
+                        com.vipplayer.app.data.Panel.setUrl(v.ifEmpty { null })
                         setPicker(null)
                         changed()
                         scope.launch {

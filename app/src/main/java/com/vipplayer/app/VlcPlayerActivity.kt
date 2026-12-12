@@ -148,7 +148,7 @@ class VlcPlayerActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (PlayerQueue.channels.isEmpty()) {
+        if (PlayerQueue.channels.isEmpty() || com.vipplayer.app.data.Panel.blocksPlayback) {
             finish()
             return
         }
