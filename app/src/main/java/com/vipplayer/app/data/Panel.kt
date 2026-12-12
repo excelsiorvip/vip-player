@@ -317,6 +317,12 @@ object Panel {
         prefs.edit().putLong("reminded_day", System.currentTimeMillis() / 86_400_000L).apply()
     }
 
+    /**
+     * The panel has locked this device (waiting for activation, expired or blocked): nothing plays,
+     * however playback is asked for (TV home screen rows, voice search, a reminder, the last channel).
+     */
+    val blocksPlayback: Boolean get() = enabled && status?.isLocked == true
+
     fun isPanelPlaylist(p: Playlist) = p.id.startsWith(PLAYLIST_PREFIX)
 
     // Messages pop up once each.

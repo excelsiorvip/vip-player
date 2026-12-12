@@ -114,7 +114,7 @@ class MainActivity : ComponentActivity() {
     /** "Start on the last channel": plays it at once, with its category as the zapping list. */
     private fun openLastChannel() {
         if (!Store.openLastChannel) return
-        if (com.vipplayer.app.data.Panel.enabled && com.vipplayer.app.data.Panel.status?.isLocked == true) return
+        if (com.vipplayer.app.data.Panel.blocksPlayback) return
         val (pid, ch) = Store.lastLive() ?: return
         val pl = Store.playlist(pid) ?: return
         lifecycleScope.launch {
@@ -236,6 +236,8 @@ private fun AppRoot() {
  * screen rows: opens the search, a movie or series page, or plays a channel.
  */
 private suspend fun handleIncoming(ctx: android.content.Context, intent: android.content.Intent, nav: Nav) {
+    // A locked device shows only the activation screen: links and voice search do nothing.
+    if (com.vipplayer.app.data.Panel.blocksPlayback) return
     val p = Store.playlist(Store.lastPlaylistId) ?: Store.playlists().firstOrNull() ?: return
     val query = intent.getStringExtra(android.app.SearchManager.QUERY)
     when {

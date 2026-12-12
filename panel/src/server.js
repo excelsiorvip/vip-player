@@ -795,12 +795,15 @@ export function createApp({ dataDir, adminPassword, sessionSecret, trustProxy = 
     if (req.reseller && !(to.reseller_id === req.reseller.id || (!to.reseller_id && fresh(to)))) {
       return res.status(403).json({ error: 'That device already belongs to someone else.' });
     }
+    // The new device takes the old one's place, also as the main device of its linked TVs.
+    const parent = from.parent_mac && from.parent_mac !== to.mac ? from.parent_mac : null;
     db.transaction(() => {
-      db.prepare('UPDATE devices SET status = ?, expires_at = ?, name = ?, notes = ?, phone = ?, customer_id = ?, reseller_id = ? WHERE mac = ?')
-        .run(from.status, from.expires_at, from.name, from.notes, from.phone, from.customer_id, from.reseller_id, to.mac);
+      db.prepare('UPDATE devices SET status = ?, expires_at = ?, name = ?, notes = ?, phone = ?, customer_id = ?, reseller_id = ?, parent_mac = ? WHERE mac = ?')
+        .run(from.status, from.expires_at, from.name, from.notes, from.phone, from.customer_id, from.reseller_id, parent, to.mac);
+      db.prepare('UPDATE devices SET parent_mac = ? WHERE parent_mac = ? AND mac <> ?').run(to.mac, from.mac, to.mac);
       db.prepare('UPDATE playlists SET mac = ? WHERE mac = ?').run(to.mac, from.mac);
       db.prepare('UPDATE messages SET mac = ? WHERE mac = ?').run(to.mac, from.mac);
-      db.prepare("UPDATE devices SET status = 'inactive', expires_at = NULL, name = '', notes = '', phone = '', customer_id = NULL WHERE mac = ?").run(from.mac);
+      db.prepare("UPDATE devices SET status = 'inactive', expires_at = NULL, name = '', notes = '', phone = '', customer_id = NULL, parent_mac = NULL WHERE mac = ?").run(from.mac);
     })();
     log(req, 'Moved to another device', from.mac, `to ${to.code} (${to.mac})`);
     log(req, 'Moved from another device', to.mac, `from ${from.code} (${from.mac})`);

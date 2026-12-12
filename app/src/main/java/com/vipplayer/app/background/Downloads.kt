@@ -309,6 +309,21 @@ class DownloadService : Service() {
         stopSelf()
     }
 
+    /**
+     * Android 15 lets background downloads run about 6 hours a day. When that time is used up the
+     * service must stop at once (otherwise Android closes the app with an error): the download is
+     * paused where it is and can be resumed later.
+     */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        currentId?.let { id ->
+            synchronized(pauseRequested) { pauseRequested.add(id) }
+            Downloads.update(id) { it.copy(status = DlStatus.PAUSED, error = "Android paused the download. Resume it later.") }
+        }
+        call?.cancel()
+        scope.cancel()
+        stopNow()
+    }
+
     override fun onDestroy() {
         call?.cancel()
         scope.cancel()

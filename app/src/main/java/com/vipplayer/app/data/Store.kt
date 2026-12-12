@@ -72,6 +72,19 @@ object Store {
         save(l)
     }
 
+    /**
+     * Changes a saved playlist in place, only if it is still saved. A list download uses this
+     * instead of [upsert], so a playlist deleted or edited while its list was downloading is
+     * not brought back or overwritten with the old login.
+     */
+    @Synchronized
+    private fun updateSaved(id: String, change: (Playlist) -> Unit) {
+        val l = playlists()
+        val cur = l.firstOrNull { it.id == id } ?: return
+        change(cur)
+        save(l)
+    }
+
     /** Forgets the downloaded lists of a playlist (they are fetched again) but keeps favorites, history and positions. */
     @Synchronized
     fun dropLists(id: String) {
@@ -155,9 +168,13 @@ object Store {
         val shown = put(p.id, s, d)
         listsVersion.value++
         if (s == Section.LIVE) {
-            p.updatedAt = System.currentTimeMillis()
+            val at = System.currentTimeMillis()
+            p.updatedAt = at
             p.channelCount = d.channels.size
-            upsert(p)
+            updateSaved(p.id) {
+                it.updatedAt = at
+                it.channelCount = d.channels.size
+            }
         }
         shown
     }
@@ -264,7 +281,13 @@ object Store {
                 writeCache(file(p.id, sec), list)
                 put(p.id, sec, ChannelData(list))
             }
-            if (p.epgUrl.isNotBlank()) upsert(p)
+            if (p.epgUrl.isNotBlank()) {
+                updateSaved(p.id) {
+                    // Only the guide link the playlist gives; a link typed in by hand stays.
+                    if (it.epgUrl.isBlank() || it.epgUrl == it.autoEpgUrl) it.epgUrl = p.epgUrl
+                    it.autoEpgUrl = p.autoEpgUrl
+                }
+            }
             memory.getValue(key(p.id, s))
         }
         PlaylistType.XTREAM -> {
@@ -648,7 +671,9 @@ object Store {
     fun exportBackup(): String {
         val o = JSONObject().put("app", "VIP Player").put("format", 1).put("createdAt", System.currentTimeMillis())
         val pl = JSONArray()
-        playlists().forEach { pl.put(it.toJson()) }
+        // Playlists from the provider's panel stay out: they hold the provider's login, and
+        // the panel sends them again to this device anyway.
+        playlists().filterNot { Panel.isPanelPlaylist(it) }.forEach { pl.put(it.toJson()) }
         o.put("playlists", pl)
         val p = JSONObject()
         for ((k, v) in prefs.all) {
@@ -692,7 +717,10 @@ object Store {
         var n = 0
         for (i in 0 until pl.length()) {
             val j = pl.optJSONObject(i) ?: continue
-            runCatching { upsert(Playlist.fromJson(j)) }.onSuccess { n++ }
+            val p = runCatching { Playlist.fromJson(j) }.getOrNull() ?: continue
+            // Panel playlists only ever come from the panel itself (older backups held them).
+            if (Panel.isPanelPlaylist(p)) continue
+            runCatching { upsert(p) }.onSuccess { n++ }
         }
         return n
     }

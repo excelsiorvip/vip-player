@@ -130,6 +130,17 @@ class RecordingService : Service() {
         stopSelf()
     }
 
+    /**
+     * Android 15 lets this kind of background work run about 6 hours a day. When that time is
+     * used up the service must stop at once (otherwise Android closes the app with an error):
+     * the recordings stop and what was saved is kept.
+     */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        jobs.values.forEach { it.cancel() }
+        calls.values.forEach { it.cancel() }
+        stopSelfSoon()
+    }
+
     override fun onDestroy() {
         scope.cancel()
         calls.values.forEach { it.cancel() }

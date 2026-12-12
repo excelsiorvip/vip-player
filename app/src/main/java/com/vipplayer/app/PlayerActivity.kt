@@ -276,7 +276,7 @@ class PlayerActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         takeIntent(intent)
-        if (PlayerQueue.channels.isEmpty()) {
+        if (PlayerQueue.channels.isEmpty() || com.vipplayer.app.data.Panel.blocksPlayback) {
             finish()
             return
         }
